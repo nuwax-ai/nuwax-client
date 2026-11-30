@@ -1,8 +1,7 @@
 import { app, BrowserWindow, desktopCapturer, webContents } from "electron";
 import type { Session, Streams, WebContents, WebFrameMain } from "electron";
 import log from "electron-log";
-import { captureBackendAvailable, usesCapturePortal } from "../../features/capture/linuxEnvironment";
-import { PIPEWIRE_DELEGATED_SOURCE } from "../../features/capture/portalRequest";
+import { resolvePortalDisplayStreams } from "../../features";
 import { pickDisplaySource } from "./displayMediaPicker";
 
 type IsTrusted = (contents: WebContents, url: string) => boolean;
@@ -27,13 +26,11 @@ export function configureBusinessDisplayMedia(session: Session, isTrusted: IsTru
       return;
     }
 
-    if (usesCapturePortal()) {
-      if (!captureBackendAvailable(app.commandLine)) {
-        deny();
-        return;
-      }
-      // PipeWire opens the system picker as part of the capture request.
-      callback({ video: PIPEWIRE_DELEGATED_SOURCE as Streams["video"] });
+    // PipeWire opens the system picker when the stream starts.
+    const portalStreams = resolvePortalDisplayStreams(app.commandLine);
+    if (portalStreams !== undefined) {
+      if (portalStreams) callback(portalStreams);
+      else deny();
       return;
     }
 
