@@ -7,6 +7,7 @@ import {
   DEFAULT_SERVER_HOST,
   IS_DEV_PROFILE,
 } from "@shared/constants";
+import type { SandboxValue } from "@shared/types/registration";
 import { getConfiguredPorts } from "../services/startupPorts";
 import { initializeCommercialLocalPorts } from "../services/commercialLocalPorts";
 import { currentBusinessOrigin } from "../services/commercialSessionScope";
@@ -343,6 +344,7 @@ export function initializeCommercialAuth(
           computerName: getComputerName(),
           sandboxConfigValue: {
             hostWithScheme: LOCAL_HOST_URL,
+            version: app.getVersion().replace(/^v/i, ""),
             agentPort: ports.agent,
             vncPort: 0,
             fileServerPort: ports.fileServer,
@@ -351,7 +353,7 @@ export function initializeCommercialAuth(
             ttydPort: ports.ttyd,
             apiKey: "",
             maxUsers: 1,
-          },
+          } satisfies SandboxValue,
         }),
       }).catch((error) => {
         report("reg-network-error", { elapsedMs: Date.now() - regStartedAt });

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ settings: new Map<string, unknown>(), fetch: vi.fn(), writes: vi.fn(), suspend: vi.fn() }));
-vi.mock("electron", () => ({ app: { isPackaged: true }, net: { fetch: (...args: unknown[]) => state.fetch(...args) } }));
+vi.mock("electron", () => ({ app: { isPackaged: true, getVersion: () => "3.3.0-beta.20" }, net: { fetch: (...args: unknown[]) => state.fetch(...args) } }));
 vi.mock("electron-log", () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock("../db", () => ({ readSetting: (key: string) => state.settings.get(key),
   writeSetting: (key: string, value: unknown) => { state.writes(key, value); state.settings.set(key, value); },
@@ -46,7 +46,7 @@ function requests() {
 describe("commercial runtime port registration", () => {
   it("registers allocated loopback endpoints and ignores all legacy configured port numbers", async () => {
     await flow().sync();
-    expect(requests()[0]).toMatchObject({ hostWithScheme: "http://127.0.0.1", agentPort: 24600,
+    expect(requests()[0]).toMatchObject({ hostWithScheme: "http://127.0.0.1", version: "3.3.0-beta.20", agentPort: 24600,
       adminServerPort: 24600, fileServerPort: 24601, ttydPort: 24602 });
   });
   it("commits the new file endpoint before the tunnel publish callback completes", async () => {
