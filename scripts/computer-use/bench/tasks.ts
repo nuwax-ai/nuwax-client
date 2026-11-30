@@ -8,8 +8,8 @@
  *  - On a driver refusal, re-observes and re-resolves the element before trying again.
  *
  * Only native-window tasks live here. Computer Use no longer exposes browser/CDP tools
- * (get_browser_state, browser_*, page), so web page flows are covered by the built-in
- * nuwax-browser (nuwax_browser_*) and its own agent benchmark.
+ * (get_browser_state, browser_*, page), so web page flows belong to the session's browser
+ * MCP (persistent chrome-devtools, or an explicitly enabled nuwax-browser).
  */
 import type { CallResult } from "./harness";
 
