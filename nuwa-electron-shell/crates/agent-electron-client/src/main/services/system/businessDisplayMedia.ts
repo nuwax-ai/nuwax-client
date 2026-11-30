@@ -1,6 +1,7 @@
 import { app, BrowserWindow, desktopCapturer, webContents } from "electron";
 import type { Session, Streams, WebContents, WebFrameMain } from "electron";
 import log from "electron-log";
+import { BUSINESS_DISPLAY_CAPTURE_CANCELLED } from "@shared/businessDisplayCaptureCancellation";
 import { resolvePortalDisplayStreams } from "../../features";
 import { pickDisplaySource } from "./displayMediaPicker";
 
@@ -55,7 +56,17 @@ export function configureBusinessDisplayMedia(session: Session, isTrusted: IsTru
           const owner = BrowserWindow.fromWebContents(contents.hostWebContents ?? contents) ?? undefined;
           const selected = await pickDisplaySource(sources, owner, abort.signal);
           if (!abort.signal.aborted && request.frame === frame &&
-              isCurrentSource(contents, frame, origin, isTrusted)) video = selected;
+              isCurrentSource(contents, frame, origin, isTrusted)) {
+            if (selected) {
+              video = selected;
+            } else {
+              // Electron reports callback(null) as an AbortError. Let this page
+              // distinguish a dismissed picker from a failed capture first.
+              await frame.executeJavaScript(
+                `window.dispatchEvent(new Event(${JSON.stringify(BUSINESS_DISPLAY_CAPTURE_CANCELLED)})); void 0`,
+              );
+            }
+          }
         }
       } catch {
         log.warn("[WebviewPolicy] Could not select a display source");
