@@ -60,7 +60,6 @@ node scripts/computer-use/bench/real-run.mjs \
 ## 前提
 
 - macOS，已安装 `/Applications/Nuwax Computer Use.app`（正式签名，已获得辅助功能和屏幕录制授权）。
-- 安装了 Google Chrome。测试会另起一个独立的 Chrome 实例（临时用户目录 `/tmp/cu-bench/chrome-profile`，打开调试端口），**不会碰你自己在用的浏览器**。
 - 在仓库根执行 `npm run setup` 准备客户端依赖与资源（基准脚本使用本仓客户端安装的 esbuild）。
 
 ## 运行
@@ -79,7 +78,7 @@ node scripts/computer-use/bench/daemon.cjs start /tmp/cu-bench/policy.yaml
 node scripts/computer-use/bench/run.mjs --label after
 ```
 
-只跑部分任务时加 `--tasks N1,W1`。结果写入 `/tmp/cu-bench/results-<label>-<时间>.json`。用完后停掉守护进程：
+只跑部分任务时加 `--tasks N1`。结果写入 `/tmp/cu-bench/results-<label>-<时间>.json`。用完后停掉守护进程：
 
 ```bash
 node scripts/computer-use/bench/daemon.cjs stop
@@ -87,8 +86,6 @@ node scripts/computer-use/bench/daemon.cjs stop
 
 其他参数：
 
-- `--bench-allow-attach`：整个桌面模式会拒绝接管已有浏览器配置（规格 R4）。加上这个参数，测试脚本会放行对独立测试实例的接管，以便和改造前的结果同口径对比。只存在于测试脚本里。
-- `--window <pid>:<window_id>`：按窗口模式运行 WS 任务。生成策略文件时也要带上同一个参数，让守护进程使用窗口模式的策略。
 - 对比旧版本：用 `git archive <旧提交> nuwa-electron-shell/crates/agent-electron-client/src` 导出旧控制层，把当前的 `scripts/computer-use/bench` 复制到导出目录的同一位置，再用环境变量 `CU_ESBUILD` 指向本仓的 esbuild 运行。
 
 ## 任务
@@ -96,11 +93,8 @@ node scripts/computer-use/bench/daemon.cjs stop
 | # | 内容 | 考察点 |
 |---|---|---|
 | N1 | 点击计算器按钮算 6×7，读显示值验证 | 连续写操作和"先观察"门禁 |
-| N2 | 在 Chrome 窗口里用桌面滚轮（参数完全相同）翻长页面，再点按钮 | 每次都有进展的连续相同操作（"重复动作"判定） |
-| W1 | 通过浏览器通道填 3 个字段并提交 | 浏览器通道；默认的可信输入路径被拒绝后改用 dom_event |
-| W2 | 通过浏览器通道滚动到可视区，再点按钮 | 浏览器滚动 |
-| W3 | 点链接跳到新页面，先误用旧页面的引用，再纠正 | 引用过期后能否自己恢复 |
-| WS | 窗口模式：接管并绑定选中的浏览器窗口，填表提交，中途两次越界 | 窗口模式下的浏览器通道与越界拒绝 |
+
+2026-11-30 起，CUA 不再暴露浏览器工具（`get_browser_state`、`browser_*`、旧 `page`），网页统一由内置 `nuwax-browser` 承担。因此 N2（浏览器载入长页面）、W1/W2/W3（浏览器表单、浏览器滚动、过期引用恢复）和 WS（窗口模式浏览器绑定与越界）已移除；网页相关回归改由内置浏览器自己的 agent 基准覆盖。上表只保留原生窗口任务。
 
 程序化 Agent 的习惯（每次运行都一样）写在 `tasks.ts` 的文件头。暂停后的"人工恢复"由脚本模拟用户点恢复：网关恢复传输通道，状态机执行 `resume()`；如果状态机拒绝恢复，任务记为失败。
 

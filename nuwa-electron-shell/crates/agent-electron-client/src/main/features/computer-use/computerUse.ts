@@ -39,7 +39,7 @@ import type { ComputerUseEngine } from "@shared/features/computer-use/contract";
 import { CuaRuntimeRecovery } from "./runtimeRecovery";
 import { cuaSessionAuthority } from "./sessionAuthority";
 import type { CuaRuntime, CuaControlResult, CuaCheck, CuaScope, CuaWindow } from "@shared/features/computer-use/contract";
-import { CuaBrowserBindings, cuaPolicy, scopeCuaCall, visibleCuaTools } from "./windowScope";
+import { cuaPolicy, scopeCuaCall, visibleCuaTools } from "./windowScope";
 import log from "electron-log";
 
 const pexec = promisify(execFile);
@@ -162,7 +162,6 @@ async function pollWindowTasks() {
 }
 let cuaGateway: CuaMcpGateway | null = null;
 let cuaGatewayRoot: string | null = null;
-const cuaBindings = new CuaBrowserBindings();
 let runtimeSuspended = false;
 let cuaHostActive = false;
 let recoveryBlocked: "userStopped" | "configSaveFailed" | null = null;
@@ -256,7 +255,7 @@ async function ensureCuaGateway(helperRoot: string): Promise<string> {
       configurationRevision: desiredConfigRevision,
       onTransportFailure: (owner, uncertain) => {
         log.warn("[Cua] MCP transport lost", { uncertain, generation: cuaDisableEpoch });
-        cuaElements.forget(owner); confirmationGate.clear(); cuaBindings.clear();
+        cuaElements.forget(owner); confirmationGate.clear();
         cuaTasks.invalidateObservations(); windowTasks.invalidateObservations(owner);
         const task = owner && multiwindow ? windowTasks.stateForOwner(owner) : undefined;
         const drained = uncertain ? task ? pauseWindowTask(task.taskId, "uncertainResult") : pauseCuaTask("uncertainResult") : Promise.resolve();
@@ -308,7 +307,7 @@ async function ensureCuaGateway(helperRoot: string): Promise<string> {
       transformCall: (tool, args, owner) => {
         // 先把坐标收成最新观察的 element_index，再拦敏感控件，最后才套窗口 scope。
         const guarded = resolveAndGuardCuaCall(tool, args, cuaElements.latest(owner ?? ""));
-        if (!multiwindow) return scopeCuaCall(cuaScope, guarded.tool, guarded.args, cuaBindings);
+        if (!multiwindow) return scopeCuaCall(cuaScope, guarded.tool, guarded.args);
         const task = windowTasks.ensure(owner!);
         if (!task.target) throw new Error("targetRequired");
         return taskCuaCall(windowTasks.scopeFor(owner!), task.mode, guarded.tool, guarded.args);
@@ -321,7 +320,6 @@ async function ensureCuaGateway(helperRoot: string): Promise<string> {
         return { ...call, args: { ...(call.args as Record<string, unknown>), _nuwax_task: context } };
       },
       onResult: (tool, args, outcome, structured, owner) => {
-        cuaBindings.record(cuaScope, tool, args, outcome, structured);
         if (owner && outcome === "ok") confirmationGate.observe(owner, tool, args, structured);
         cuaElements.remember(owner ?? "", tool, outcome, structured);
       },
@@ -334,8 +332,7 @@ async function ensureCuaGateway(helperRoot: string): Promise<string> {
         const blacklist = readCuaBlacklist(readStep1().computerUseBlacklist);
         const args = (raw ?? {}) as Record<string, unknown>;
         const id = callIdentity(args);
-        const bound = cuaBindings.nativeTarget(args);
-        const pid = id.pid ?? bound?.pid, windowId = args.window_id ?? bound?.window_id;
+        const pid = id.pid, windowId = args.window_id;
         // Model labels never establish native identity. Resolve the final scoped target live.
         const windows = await readLiveCuaWindows();
         const matching = windows.filter(window => (!pid || window.pid === pid) && (!windowId || window.window_id === windowId));
@@ -352,7 +349,7 @@ async function ensureCuaGateway(helperRoot: string): Promise<string> {
         return "scopeViolation";
       },
       sanitizeResult: (tool, result) => {
-        if (["get_window_state", "get_desktop_state", "get_accessibility_tree", "get_browser_state"].includes(tool))
+        if (["get_window_state", "get_desktop_state", "get_accessibility_tree"].includes(tool))
           sanitizeCuaObservation(result);
       },
       launch: () => selectedEngine() === "agent-desktop" ? agentDesktop().transport() : spawn(helperExecutable(helperRoot), ["mcp", "--socket", selected.socketPath], {
@@ -398,16 +395,16 @@ const HELPER_TEAM_ID = "89GQ2RJVW7";
 // Opaque trajectory replay would bypass per-action observation and step budgets.
 const CUA_DENIED_TOOLS = ["check_for_update", "install_ffmpeg", "replay_trajectory"];
 // 仅暴露已审过的 driver 工具；driver 升级新增的工具须显式审核后加入。
+// 网页由内置 nuwax-browser 承担，CUA 不再暴露 browser_* / get_browser_state / page，
+// 避免两套网页操作路径在 scope、登录态和会话授权上互相冲突。
 const CUA_ALLOWED_TOOLS = [
-  "bring_to_front", "browser_click", "browser_dialog", "browser_download",
-  "browser_navigate", "browser_pointer", "browser_prepare", "browser_set_input_files",
-  "browser_type", "check_permissions", "click", "clipboard_read", "clipboard_write",
+  "bring_to_front", "check_permissions", "click", "clipboard_read", "clipboard_write",
   "double_click", "drag", "end_session", "escalate_session",
-  "get_accessibility_tree", "get_agent_cursor_state", "get_browser_state", "get_config",
+  "get_accessibility_tree", "get_agent_cursor_state", "get_config",
   "get_cursor_position", "get_desktop_state", "get_recording_state", "get_screen_size",
   "get_session", "get_session_state", "get_window_state", "health_report", "hotkey",
   "invoke_menu", "kill_app", "launch_app", "list_apps", "list_sessions",
-  "list_windows", "move_cursor", "page", "press_key",
+  "list_windows", "move_cursor", "press_key",
   "right_click", "scroll", "set_agent_cursor_enabled", "set_agent_cursor_motion",
   "set_agent_cursor_theme", "set_config", "set_value", "set_window_frame",
   "start_recording", "start_session", "stop_recording", "type_text", "verify_state", "zoom",
@@ -950,7 +947,7 @@ export async function setCuaAuthMode(mode: unknown): Promise<{ success: boolean;
     return { success: false, error: "databaseNotReady", status: await failConfigurationSave() };
   }
   configurationSaved();
-  confirmationGate.clear(); cuaElements.forget(); cuaBindings.clear();
+  confirmationGate.clear(); cuaElements.forget();
   cuaTasks.invalidateObservations(); windowTasks.invalidateObservations();
   if (readCuaAuthMode(mode) === "ask" && getCuaRuntime().phase === "running") {
     const paused = await pauseCuaTask("configChanged");
@@ -971,7 +968,7 @@ export async function setCuaBlacklist(list: unknown): Promise<{ success: boolean
   if (!patchStep1({ computerUseBlacklist: next })) return { success: false, error: "databaseNotReady", status: await failConfigurationSave() };
   configurationSaved();
   const revision = desiredConfigRevision();
-  confirmationGate.clear(); cuaElements.forget(); cuaBindings.clear();
+  confirmationGate.clear(); cuaElements.forget();
   cuaTasks.invalidateObservations(); windowTasks.invalidateObservations();
   if (next.some(app => !previous.includes(app)) && readEnabled() && !runtimeSuspended) {
     const windows = await readLiveCuaWindows().catch(() => null);
@@ -1143,7 +1140,7 @@ export async function setCuaEngine(value: unknown): Promise<{ success: boolean; 
       if (!(await waitForDaemonStopped(3000))) throw new Error("helperStillRunning");
       await cuaGateway?.close(); cuaGateway = null; cuaGatewayRoot = null;
       desktopAdapter = undefined;
-      cuaBindings.clear(); cuaElements.forget(); confirmationGate.clear();
+      cuaElements.forget(); confirmationGate.clear();
       cuaTasks.invalidateObservations(); windowTasks.invalidateObservations();
       if (epoch !== cuaDisableEpoch || !(computerUseHost().isAuthenticated?.() ?? true)) throw new Error("operationCancelled");
       if (!writeCuaPreferences({ computerUseEngine: value }, true)) throw new Error("configSaveFailed");
@@ -1395,7 +1392,7 @@ async function ensureCuaOnBootUnlocked(epoch: number): Promise<void> {
     const healthy = !forceNativeRestart && await isDaemonAlive() && await verifyDaemonAuthorization(policy.sha256);
     if (!healthy) {
       cuaGateway?.pauseTransports();
-      cuaBindings.clear(); cuaElements.forget(); confirmationGate.clear();
+      cuaElements.forget(); confirmationGate.clear();
       cuaTasks.invalidateObservations(); windowTasks.invalidateObservations();
       await stopDaemon();
       if (!(await waitForDaemonStopped(3000))) throw new Error("helperStillRunning");
@@ -1622,7 +1619,6 @@ export function suspendCua(reason = "sessionEnded"): Promise<void> {
   windowTasks.setAvailable(false);
   windowTasks.stop(reason);
   if (!cuaHostActive) cuaSessionAuthority.revokeAll();
-  cuaBindings.clear();
   cuaGateway?.cancelPending(reason);
   // Standalone permission IPC is outside the lifecycle queue. Cancellation
   // interrupts the 20s poll and any post-timeout linger; await only owned-host
@@ -1657,7 +1653,6 @@ export async function pauseCuaTask(reason = "userPaused"): Promise<CuaControlRes
   cancelCuaPermissionRequest();
   runtimeSuspended = true;
   cuaTasks.pause(reason);
-  cuaBindings.clear();
   cuaGateway?.cancelPending(reason);
   cuaGateway?.pauseTransports();
   try {
@@ -1718,7 +1713,6 @@ async function stopSingleCuaTask(id: string): Promise<CuaControlResult> {
   cuaTasks.setAvailable(false);
   // stop blocks this owner until its turn ends; the next turn receives a new owner.
   cuaTasks.stop("userStopped");
-  cuaBindings.clear();
   const gateway = cuaGateway;
   gateway?.cancelPending("userStopped");
   gateway?.pauseTransports();
@@ -1798,7 +1792,7 @@ async function reconfigureRuntime(reason: string, apply: () => void): Promise<Cu
   runtimeSuspended = true;
   cuaTasks.setAvailable(false); windowTasks.setAvailable(false);
   cuaTasks.stop(reason); windowTasks.stop(reason);
-  cuaBindings.clear(); cuaElements.forget(); confirmationGate.clear();
+  cuaElements.forget(); confirmationGate.clear();
   cuaGateway?.cancelPending("configChanged"); cuaGateway?.pauseTransports("configChanged");
   publishService("reconfiguring");
   log.info("[Cua] configuration reconcile", { reason, desiredConfigRevision: desiredConfigRevision(), epoch });

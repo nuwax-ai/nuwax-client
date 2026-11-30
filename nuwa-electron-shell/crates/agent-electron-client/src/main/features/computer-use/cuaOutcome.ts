@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 export type CuaOutcome = "ok" | "refused" | "uncertain";
 
 export const CUA_OBSERVATIONS = new Set([
-  "get_window_state", "get_desktop_state", "get_browser_state", "zoom", "verify_state",
+  "get_window_state", "get_desktop_state", "zoom", "verify_state",
 ]);
 export const CUA_READS = new Set([
   ...CUA_OBSERVATIONS, "check_permissions", "get_agent_cursor_state", "get_config", "get_cursor_position",
@@ -50,19 +50,10 @@ export function classifyReply(tool: string, reply: Reply): CuaOutcome {
 const id = (value: unknown) => typeof value === "number" || typeof value === "string" ? String(value) : null;
 
 /** Targets a successful observation refreshes, or null when the tool is not an observation. */
-export function observedTargets(tool: string, rawArgs: unknown, structured: unknown): string[] | null {
+export function observedTargets(tool: string, rawArgs: unknown, _structured: unknown): string[] | null {
   if (!CUA_OBSERVATIONS.has(tool)) return null;
   const args = record(rawArgs) ?? {};
-  const sc = record(structured) ?? {};
   if (tool === "get_desktop_state") return ["desktop"];
-  if (tool === "get_browser_state") {
-    if (id(args.target_id) && id(args.tab_id)) return [`b:${args.target_id}/${args.tab_id}`];
-    const targets = windowTargets(args);
-    const target = id(sc.target_id);
-    const tabs = Array.isArray(sc.tabs) ? sc.tabs : [];
-    if (target) for (const tab of tabs) { const tabId = id(record(tab)?.tab_id); if (tabId) targets.push(`b:${target}/${tabId}`); }
-    return targets;
-  }
   return windowTargets(args);
 }
 
@@ -80,8 +71,6 @@ export const CUA_ANY = "any";
 export function writeTarget(tool: string, rawArgs: unknown): string {
   const args = record(rawArgs) ?? {};
   if (UNTARGETED_WRITES.has(tool)) return CUA_EXEMPT;
-  if (tool === "browser_prepare" && !id(args.pid)) return CUA_EXEMPT; // launches its own isolated browser
-  if (id(args.target_id) && id(args.tab_id)) return `b:${args.target_id}/${args.tab_id}`;
   const target = record(args.target);
   if (target?.kind === "window" && id(target.window_id)) return `w:${target.window_id}`;
   if (id(args.window_id)) return `w:${args.window_id}`;

@@ -3,6 +3,7 @@
 - 对应 intent：`plans/20261014-computer-use-control-layer-intent.md`
 - 状态：技术评审通过（2026-10-14，负责人确认 R1、R4）
 - 实证来源：本仓打包的 Nuwax Computer Use（cua-driver **0.28.2**）。用私有守护进程只读拉取 `tools/list`，并对不存在的目标发起调用、采样真实的报错回复，没有执行任何真实输入。脚本见附录 A。
+- **2026-11-30 变更**：CUA 已不再暴露浏览器工具（`get_browser_state`、`browser_*`、旧 `page`），网页统一由内置 `nuwax-browser` 承担。本文中与浏览器通道相关的 R2/R4、§五、测试计划条目保留为当时的实现记录；现行边界见 `specs/computer-use-product.md`。
 
 ## 需求基线
 
@@ -107,6 +108,8 @@ intent 开放问题的处理：
 越权调用（`scopeViolation`、`toolNotAllowed`，以及 R4 规定的接管拒绝）按 `refused` 处理。同一任务累计 3 次，停止任务，原因 `violationLimit`，不可恢复。
 
 ### 五、窗口模式支持浏览器
+
+> **2026-11-30 废止**：本节描述的 CUA 浏览器工具已从白名单移除（含 `get_browser_state`、`browser_*`、旧 `page`），网页统一走内置 `nuwax-browser`。保留本节作为当时的实现事实；现行边界见 `specs/computer-use-product.md`。
 
 前提：用户在窗口模式里选中的窗口属于浏览器（判定方式：`get_browser_state` 绑定没有返回 `browser_route_unavailable`）。
 
