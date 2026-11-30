@@ -15,7 +15,7 @@ vi.mock("electron", () => ({
 }));
 vi.mock("electron-log", () => ({ default: { warn: vi.fn(), debug: vi.fn() } }));
 vi.mock("./displayMediaPicker", () => ({ pickDisplaySource: mocks.pick }));
-vi.mock("../../features/capture/linuxEnvironment", () => ({ usesCapturePortal: () => false }));
+vi.mock("../../features", () => ({ resolvePortalDisplayStreams: () => undefined }));
 
 import { configureBusinessDisplayMedia } from "./businessDisplayMedia";
 
