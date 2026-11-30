@@ -1145,6 +1145,8 @@
   "Claw.Capture.quality.high": "High",
   "Claw.Capture.quality.medium": "Medium",
   "Claw.Capture.quality.low": "Low",
+  "Claw.Capture.shareScreen": "Share screen",
+  "Claw.Capture.chooseShareSource": "Choose a screen or window to share",
   "Claw.Capture.screen": "Screen",
   "Claw.Capture.window": "Window",
   "Claw.Capture.region": "Region",

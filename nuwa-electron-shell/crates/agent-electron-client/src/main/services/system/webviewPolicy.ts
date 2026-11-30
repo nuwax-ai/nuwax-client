@@ -28,6 +28,7 @@ import { createDesktopBrowserPage, isAgentOwnedBrowserPage, notifyAgentBrowserNe
 import { prefersDesktopBrowser, openSystemPopupLink, openSystemWebLink } from './webLinkRouting';
 import { externalWebUrl } from '../../ipc/openExternal';
 import { openWebviewFind } from './webviewFind';
+import { configureBusinessDisplayMedia } from './businessDisplayMedia';
 
 // ---------- 权限白名单 ----------
 
@@ -108,6 +109,10 @@ function configurePermissionHandlers(ses: Session, allowed: ReadonlySet<string>)
 
 function setupPermissions(): void {
   configurePermissionHandlers(electronSession.defaultSession, ALLOWED_PERMISSIONS);
+  if (APP_NAME_IDENTIFIER === "nuwax") {
+    configureBusinessDisplayMedia(electronSession.defaultSession, (contents, url) =>
+      isTrustedPermissionSource(contents, url) && !isAgentOwnedBrowserPage(contents));
+  }
 }
 
 // ---------- 拼写检查 ----------
@@ -380,13 +385,23 @@ export function loadPopupDocument(win: BrowserWindow, url: string, details?: Han
 
 function handleHttpPopupOpen(details: HandlerDetails, opener: WebContents): WindowOpenHandlerResponse {
   const { url, features } = details;
+  if (isAgentOwnedBrowserPage(opener)) return { action: "deny" };
+  if (url === "about:blank" && APP_NAME_IDENTIFIER === "nuwax") {
+    const referrer = details.referrer?.url;
+    const documentPip = details.disposition === "other" && !details.frameName && !features;
+    const meetingPopup = details.disposition === "new-window" && details.frameName === "nuwax-im-meeting-window";
+    if ((documentPip || meetingPopup) && !details.postBody &&
+        isTrustedPermissionSource(opener, referrer) &&
+        parseHttpUrl(referrer)?.origin === parseHttpUrl(opener.getURL())?.origin) {
+      // Chromium owns the same-origin blank document. Loading a URL here
+      // would replace the document the meeting uses to mount its existing UI.
+      return { action: "allow" };
+    }
+  }
   const target = parseHttpUrl(url);
   if (!target) {
     return { action: "deny" };
   }
-  // Agent pages must use nuwax_browser_open_tab; never mix their popup into the
-  // user's shared window (or another agent window).
-  if (isAgentOwnedBrowserPage(opener)) return { action: "deny" };
   if (APP_NAME_IDENTIFIER === 'nuwax' && (target.username || target.password)) return { action: 'deny' };
 
   const openerUrl = parseHttpUrl(opener.getURL());

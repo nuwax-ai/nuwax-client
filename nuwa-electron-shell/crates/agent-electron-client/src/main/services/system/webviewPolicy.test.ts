@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => {
   const defaultSession = {
     setPermissionRequestHandler: vi.fn(),
     setPermissionCheckHandler: vi.fn(),
+    setDisplayMediaRequestHandler: vi.fn(),
     setSpellCheckerEnabled: vi.fn(),
     on: vi.fn(),
   };
@@ -51,6 +52,7 @@ vi.mock("electron", () => ({
   dialog: { showMessageBoxSync: mocks.showMessageBoxSync },
   session: { defaultSession: mocks.defaultSession, fromPartition: mocks.fromPartition },
   webContents: { getFocusedWebContents: () => mocks.focused },
+  desktopCapturer: { getSources: vi.fn() },
   WebContentsView: class {
     webContents = {
       ...fakeContents("window", "about:blank"),
@@ -155,6 +157,29 @@ function webviewPopupHandler(created: Awaited<ReturnType<typeof setup>>, source:
     overrideBrowserWindowOptions?: { webPreferences: Record<string, unknown>; width: number; height: number };
   };
 }
+
+describe("meeting windows", () => {
+  const pip = { url: "about:blank", frameName: "", disposition: "other", features: "", referrer: { url: business } };
+  const named = { ...pip, frameName: "nuwax-im-meeting-window", disposition: "new-window", features: "popup=yes" };
+
+  it("keeps the browser-owned document for meeting picture-in-picture and the named fallback", async () => {
+    const handler = webviewPopupHandler(await setup(), business);
+    expect(handler(pip)).toEqual({ action: "allow" });
+    expect(handler(named)).toEqual({ action: "allow" });
+    expect(mocks.createBrowserPage).not.toHaveBeenCalled();
+  });
+
+  it("denies unrelated blank popups and requests from untrusted sources or agent pages", async () => {
+    const created = await setup();
+    const handler = webviewPopupHandler(created, business);
+    expect(handler({ ...named, frameName: "other-window" })).toEqual({ action: "deny" });
+    expect(handler({ ...pip, referrer: { url: external } })).toEqual({ action: "deny" });
+    expect(handler({ ...pip, referrer: { url: "" } })).toEqual({ action: "deny" });
+    expect(webviewPopupHandler(created, external)(pip)).toEqual({ action: "deny" });
+    mocks.isAgentOwnedPage.mockReturnValue(true);
+    expect(handler(pip)).toEqual({ action: "deny" });
+  });
+});
 
 beforeEach(async () => {
   mocks.findViews.length = 0;
