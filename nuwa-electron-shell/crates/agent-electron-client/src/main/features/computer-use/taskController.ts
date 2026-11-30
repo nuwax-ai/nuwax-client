@@ -12,7 +12,7 @@ export const CUA_PAUSING_LIMITS = ["stepLimit", "timeLimit", "noProgress"];
 /** Model guidance quotes this number; keep them in one place. */
 export const CUA_WRITES_PER_OBSERVATION = 3;
 /** Gateway-level refusals that count towards the violation limit. */
-export const CUA_VIOLATIONS = new Set(["scopeViolation", "toolNotAllowed", "profileAttachRequiresWindowScope"]);
+export const CUA_VIOLATIONS = new Set(["scopeViolation", "toolNotAllowed"]);
 
 export interface CuaPermit { epoch: number; sequence: number; owner: string; tool: string }
 type Decision = { permit: CuaPermit; error?: never } | { error: string; permit?: never };

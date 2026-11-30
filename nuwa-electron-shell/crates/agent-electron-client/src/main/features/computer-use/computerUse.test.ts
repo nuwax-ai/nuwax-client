@@ -435,6 +435,8 @@ describe("cua MCP 条目注入", () => {
     expect(entry!.allowTools).toContain("click");
     expect(entry!.allowTools).not.toContain("check_for_update");
     expect(entry!.allowTools).not.toContain("replay_trajectory");
+    // Web pages belong to the built-in nuwax-browser; CUA must not offer a second browser path.
+    expect(entry!.allowTools!.filter((tool) => tool.startsWith("browser_") || tool === "get_browser_state" || tool === "page")).toEqual([]);
     expect(entry!.denyTools).toEqual(["check_for_update", "install_ffmpeg", "replay_trajectory"]);
     expect(entry!.env?.NUWAX_CUA_GATEWAY_TOKEN).toBe(endpointTokenFile());
     expect(mocks.proxySync).toHaveBeenCalledTimes(1);
@@ -902,7 +904,7 @@ describe("live blacklist enforcement", () => {
     expect(await mocks.gatewayOptions.discoverWindows()).toEqual([native]);
     expect(await cuaModule.listCuaWindows()).toEqual([{ pid: 25, windowId: 50, label: "Fixture — Document" }]);
   });
-  it("checks trusted live PID metadata and refuses unresolved global/browser input", async () => {
+  it("checks trusted live PID metadata and refuses unresolved global input", async () => {
     await setCuaEnabled(false);
     makeHelperApp(path.join(process.resourcesPath as string, "computer-use"));
     mocks.permissionGranted = true; mocks.autoReady = true;
@@ -914,7 +916,7 @@ describe("live blacklist enforcement", () => {
     expect(await check("get_desktop_state", {})).toBe("blacklisted");
     expect(await check("get_desktop_state", { pid: 999 })).toBe("blacklisted");
     expect(await check("click", { pid: 999, window_id: 999 })).toBe("targetClosed");
-    expect(await check("browser_click", { target_id: "unbound", tab_id: "t", ref: "e1" })).toBe("scopeViolation");
+    expect(await check("click", { element_index: 1 })).toBe("scopeViolation");
     expect(await cuaModule.listCuaWindows()).toEqual([]);
     await cuaModule.setCuaBlacklist([]);
     mocks.windowItems = [{ pid: 25, window_id: 50, app_name: "SecurityAgent", title: "Allow" }];

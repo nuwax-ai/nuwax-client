@@ -13,7 +13,7 @@ const LATEST_PROTOCOL_VERSION = "2025-11-25";
 export { CUA_STDIO_RELAY } from "./stdioRelay";
 
 /** Errors `transformCall` may throw that are reported to the model as-is. */
-const CALL_REJECTIONS = new Set(["scopeViolation", "targetClosed", "profileAttachRequiresWindowScope", "blacklisted", "confirmationRequired", "sensitiveTarget"]);
+const CALL_REJECTIONS = new Set(["scopeViolation", "targetClosed", "blacklisted", "confirmationRequired", "sensitiveTarget"]);
 // The model's MCP request expires after 300s. Even a prior native call timeout
 // (120s) followed by human handoff must settle before that outer deadline.
 const HUMAN_WAIT_TIMEOUT_MS = 60_000;
@@ -80,7 +80,7 @@ export class CuaMcpGateway {
     scope?: (owner?: string) => CuaScope;
     /** 活跃桌面任务是否默认开模拟光标；缺省 true。不改变 Background 投递。 */
     agentCursor?: () => boolean;
-    /** Sees every finished call (after the controller), e.g. to record browser bindings. */
+    /** Sees every finished call (after the controller), e.g. to record confirmation evidence. */
     onResult?: (tool: string, args: unknown, outcome: CuaOutcome, structured: unknown, owner?: string) => void;
     /** 询问式授权：敏感写动作需用户点一次允许。 */
     requireConfirmation?: (tool: string, args: unknown, owner: string) => boolean;

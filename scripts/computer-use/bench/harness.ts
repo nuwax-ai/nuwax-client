@@ -6,7 +6,7 @@
  * against the old and the new control layer, so differences come from the control layer.
  *
  * Usage (from repo root, after the helper daemon is running — see README.md):
- *   node scripts/computer-use/bench/run.mjs [--tasks N1,W1] [--label baseline]
+ *   node scripts/computer-use/bench/run.mjs [--tasks N1] [--label baseline]
  */
 import fs from "node:fs";
 import net from "node:net";
@@ -18,11 +18,10 @@ import { CuaMcpGateway } from "../../../nuwa-electron-shell/crates/agent-electro
 import { CuaTaskController } from "../../../nuwa-electron-shell/crates/agent-electron-client/src/main/features/computer-use/taskController";
 import * as windowScopeModule from "../../../nuwa-electron-shell/crates/agent-electron-client/src/main/features/computer-use/windowScope";
 import type { CuaScope } from "../../../nuwa-electron-shell/crates/agent-electron-client/src/shared/features/computer-use/contract";
-import { TASKS, WINDOW_TASKS, type BenchContext } from "./tasks";
+import { TASKS, type BenchContext } from "./tasks";
 
 // The harness also runs against older control layers (for baselines) that predate these exports.
 const { cuaPolicy, scopeCuaCall, visibleCuaTools } = windowScopeModule;
-const Bindings: any = (windowScopeModule as any).CuaBrowserBindings ?? class { has() { return false; } record() {} clear() {} };
 
 type Daemon = { socketPath: string; tokenFile: string; dataHome: string; bin: string };
 type Rpc = { id?: unknown; result?: { isError?: boolean; structuredContent?: any; content?: Array<{ type: string; text?: string }> }; error?: unknown };
@@ -98,7 +97,7 @@ class AgentClient {
 }
 
 async function runTask(root: string, daemon: Daemon, lists: { allowed: string[] }, name: string,
-  catalog: typeof TASKS, windowScope?: CuaScope, allowAttach = false): Promise<TaskMetrics> {
+  catalog: typeof TASKS): Promise<TaskMetrics> {
   const controller = new CuaTaskController();
   controller.setAvailable(true);
   const pauses: string[] = [];
@@ -111,16 +110,14 @@ async function runTask(root: string, daemon: Daemon, lists: { allowed: string[] 
     gateway.cancelPending(reason);
     gateway.pauseTransports();
   };
-  const scope: CuaScope = windowScope ?? { kind: "desktop" };
-  const bindings = new Bindings();
+  const scope: CuaScope = { kind: "desktop" };
   const env = { ...process.env, CUA_DRIVER_NUWAX_TOKEN_FILE: daemon.tokenFile, CUA_DRIVER_DATA_HOME: daemon.dataHome, CUA_DRIVER_RS_TELEMETRY_ENABLED: "false" };
   gateway = new CuaMcpGateway({
     controller,
     allowedTools: lists.allowed,
     visibleTools: () => visibleCuaTools(scope, lists.allowed),
-    transformCall: (tool, args) => allowAttach && tool === "browser_prepare" ? { tool, args } : (scopeCuaCall as any)(scope, tool, args, bindings),
+    transformCall: (tool, args) => (scopeCuaCall as any)(scope, tool, args),
     scope: () => scope,
-    onResult: (tool, args, outcome, structured) => bindings.record(scope, tool, args, outcome, structured),
     launch: () => spawn(daemon.bin, ["mcp", "--socket", daemon.socketPath], { env, stdio: ["pipe", "pipe", "pipe"] }) as any,
     onFailure,
   });
@@ -146,7 +143,6 @@ async function runTask(root: string, daemon: Daemon, lists: { allowed: string[] 
 
   const ctx: BenchContext = {
     root,
-    scope,
     async call(tool, args = {}) {
       m.agentCalls++;
       const res = classify(await client.rpc("tools/call", { name: tool, arguments: args }));
@@ -181,31 +177,28 @@ export async function main(argv: string[]) {
   const root = path.resolve(__dirname_compat(), "../../..");
   const lists = toolLists(root);
   const opt = (name: string) => argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined;
-  // --window <pid>:<windowId> runs the window-scope tasks against that (test browser) window.
-  const [pid, windowId] = (opt("--window") ?? "").split(":").map(Number);
-  const windowScope: CuaScope | undefined = pid && windowId ? { kind: "window", pid, windowId, label: "bench" } : undefined;
   if (opt("--policy-out")) {
-    // Same managed policy the product hands the daemon for this scope.
-    fs.writeFileSync(opt("--policy-out")!, cuaPolicy(windowScope ?? { kind: "desktop" }, lists.allowed, lists.denied), { mode: 0o600 });
+    // Same managed policy the product hands the daemon for desktop scope.
+    fs.writeFileSync(opt("--policy-out")!, cuaPolicy({ kind: "desktop" }, lists.allowed, lists.denied), { mode: 0o600 });
     return;
   }
+  const pick = opt("--tasks")?.split(",") ?? Object.keys(TASKS);
+  // Browser-channel tasks (N2/W1/W2/W3/WS) were removed; name them explicitly instead of
+  // failing later with an undefined task.
+  const unknown = pick.filter((name) => !(name in TASKS));
+  if (unknown.length) throw new Error(`unknownTask: ${unknown.join(",")} (available: ${Object.keys(TASKS).join(",")})`);
   const daemon = JSON.parse(fs.readFileSync("/tmp/cu-bench/daemon.json", "utf8")) as Daemon;
-  const catalog = windowScope ? WINDOW_TASKS : TASKS;
-  // Desktop mode refuses attaching to an existing browser profile (spec R4). For a like-for-like
-  // comparison with runs made before R4, this lets the agent attach the separate test instance.
-  const allowAttach = argv.includes("--bench-allow-attach");
-  const pick = opt("--tasks")?.split(",") ?? Object.keys(catalog);
   const label = opt("--label") ?? "run";
   const commit = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root }).stdout.toString().trim();
   const results: TaskMetrics[] = [];
   for (const name of pick) {
     process.stdout.write(`[bench] ${name} ... `);
-    const r = await runTask(root, daemon, lists, name, catalog, windowScope, allowAttach);
+    const r = await runTask(root, daemon, lists, name, TASKS);
     results.push(r);
     console.log(r.success ? "OK" : `FAIL ${r.abortedReason ?? r.detail ?? ""}`, JSON.stringify({ calls: r.agentCalls, pauses: r.pauses, interventions: r.interventions }));
   }
   const out = `/tmp/cu-bench/results-${label}-${Date.now()}.json`;
-  fs.writeFileSync(out, JSON.stringify({ label, commit, at: new Date().toISOString(), scope: windowScope?.kind ?? "desktop", allowAttach, results }, null, 2));
+  fs.writeFileSync(out, JSON.stringify({ label, commit, at: new Date().toISOString(), scope: "desktop", results }, null, 2));
   console.log(`[bench] results -> ${out}`);
 }
 

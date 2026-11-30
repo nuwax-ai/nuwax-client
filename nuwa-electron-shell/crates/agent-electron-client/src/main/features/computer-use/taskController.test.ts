@@ -56,20 +56,17 @@ describe("Computer Use observation allowance", () => {
     expect(call(c, "a", "click", { pid: 7, window_id: 9, element_index: 1 }).permit).toBeDefined();
     expect(call(c, "a", "scroll", { pid: 7, direction: "down" }).permit).toBeDefined();
     expect(call(c, "a", "click", { pid: 8, window_id: 10, element_index: 1 }).error).toBe("observationRequired");
-    expect(call(c, "a", "browser_click", { target_id: "bt", tab_id: "t", ref: "p1:1" }).error).toBe("observationRequired");
   });
-  it("lets a desktop observation cover native windows but never browser refs", () => {
+  it("lets a desktop observation cover any native window", () => {
     const c = ready();
     desktop(c);
     expect(call(c, "a", "click", { pid: 8, window_id: 10, element_index: 1 }).permit).toBeDefined();
-    expect(call(c, "a", "browser_click", { target_id: "bt", tab_id: "t", ref: "p1:1" }).error).toBe("observationRequired");
-    call(c, "a", "get_browser_state", { pid: 7, window_id: 9 }, "ok", { target_id: "bt", tabs: [{ tab_id: "t" }] });
-    expect(call(c, "a", "browser_click", { target_id: "bt", tab_id: "t", ref: "p1:1" }).permit).toBeDefined();
+    expect(call(c, "a", "click", { pid: 7, window_id: 9, element_index: 1 }).permit).toBeDefined();
   });
   it("does not count a refused observation as having looked", () => {
     const c = ready();
-    call(c, "a", "get_browser_state", { target_id: "bt", tab_id: "t" }, "refused");
-    expect(call(c, "a", "browser_click", { target_id: "bt", tab_id: "t", ref: "p1:1" }).error).toBe("observationRequired");
+    call(c, "a", "get_window_state", { pid: 7, window_id: 9 }, "refused");
+    expect(call(c, "a", "click", { pid: 7, window_id: 9, element_index: 1 }).error).toBe("observationRequired");
     expect(c.snapshot().stats.refused).toBe(2);
   });
   it("lets the model open an app without looking first", () => {

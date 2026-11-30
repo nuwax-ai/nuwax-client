@@ -47,10 +47,9 @@ describe("cuaSafety", () => {
 
 describe("observed sensitive actions", () => {
   const args = { pid: 25, window_id: 50, snapshot_id: "s00000001", element_index: 7 };
-  it("confirms native refs, browser refs and pixels without trusting caller labels", () => {
+  it("confirms native refs and pixels without trusting caller labels", () => {
     const gate = new CuaConfirmationGate();
     expect(gate.requires("A", "click", { ...args, name: "OK" })).toBe(true);
-    expect(gate.requires("B", "browser_click", { target_id: "b", tab_id: "t", ref: "e7" })).toBe(true);
     expect(gate.requires("C", "click", { pid: 25, x: 10, y: 20 })).toBe(true);
     expect(gate.allow()).toBe(false);
   });

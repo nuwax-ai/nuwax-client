@@ -44,7 +44,7 @@ const SENSITIVE_TOOLS = new Set(["kill_app", "clipboard_write"]);
 const SENSITIVE_LABEL = /删除|卸载|发送|付款|转账|授权|purchase|transfer|uninstall|empty.?trash|format|\b(?:send|delete|pay|authorize)\b/i;
 const SAFE_ACTION_LABEL = /^(settings|preferences|cancel|back|设置|偏好设置|取消|返回|設定|偏好設定)$/i;
 const DANGEROUS_HOTKEY = /shift.{0,12}delete|meta.{0,8}q|alt.{0,8}f4|ctrl.{0,12}shift.{0,12}delete/i;
-const WRITE_TOOLS = new Set(["click", "double_click", "right_click", "set_value", "scroll", "invoke_menu", "browser_click"]);
+const WRITE_TOOLS = new Set(["click", "double_click", "right_click", "set_value", "scroll", "invoke_menu"]);
 
 export function isSensitiveCuaCall(tool: string, args: unknown): boolean {
   if (SENSITIVE_TOOLS.has(tool)) return true;
@@ -52,8 +52,8 @@ export function isSensitiveCuaCall(tool: string, args: unknown): boolean {
   if ((tool === "hotkey" || tool === "press_key") && DANGEROUS_HOTKEY.test(blob)) return true;
   // References/coordinates do not carry trusted labels. Unknown state-changing
   // input is sensitive until a recent host observation proves its target harmless.
-  if (["click", "double_click", "right_click", "invoke_menu", "set_value", "browser_click", "browser_pointer",
-    "type_text", "press_key", "hotkey", "drag", "browser_type", "browser_set_input_files", "browser_dialog"].includes(tool)) return true;
+  if (["click", "double_click", "right_click", "invoke_menu", "set_value",
+    "type_text", "press_key", "hotkey", "drag"].includes(tool)) return true;
   if (SENSITIVE_LABEL.test(blob)) return true;
   return false;
 }
@@ -149,7 +149,7 @@ export class CuaConfirmationGate {
   private pending = new Map<string, { key: string; until: number; allowed: boolean }>();
   constructor(private now: () => number = Date.now) {}
   observe(owner: string, tool: string, raw: unknown, structured: unknown) {
-    if (!["get_window_state", "get_browser_state", "get_desktop_state"].includes(tool)) return;
+    if (!["get_window_state", "get_desktop_state"].includes(tool)) return;
     const args = object(raw), sc = object(structured);
     const elements = new Map<string, Evidence>(); let budget = 5000;
     const walk = (value: unknown) => {
@@ -165,17 +165,17 @@ export class CuaConfirmationGate {
       for (const value of Object.values(element)) walk(value);
     };
     walk(sc);
-    this.observations.set(owner, { snapshot: sc.snapshot_id, target: hash([args.pid, args.window_id, args.target_id, args.tab_id]), elements });
+    this.observations.set(owner, { snapshot: sc.snapshot_id, target: hash([args.pid, args.window_id]), elements });
   }
   requires(owner: string, tool: string, raw: unknown, consume = true): boolean {
     if (!isSensitiveCuaCall(tool, raw)) return false;
     const args = object(raw), observation = this.observations.get(owner);
     const ref = args.element_index ?? args.ref;
-    const target = hash([args.pid, args.window_id, args.target_id, args.tab_id]);
+    const target = hash([args.pid, args.window_id]);
     const evidence = observation && observation.target === target &&
       (observation.snapshot === undefined || observation.snapshot === args.snapshot_id)
       ? observation.elements.get(String(ref)) : undefined;
-    const click = ["click", "double_click", "right_click", "browser_click"].includes(tool);
+    const click = ["click", "double_click", "right_click"].includes(tool);
     if (click && evidence?.sensitive === false) return false;
     const { snapshot_id: _snapshot, element_token: _token, ...action } = args;
     const key = hash([tool, action, evidence?.digest]);
