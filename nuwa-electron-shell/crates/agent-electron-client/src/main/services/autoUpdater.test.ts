@@ -1488,16 +1488,53 @@ describe("Linux deb 安装形态", () => {
     expect((await importFresh()).isLinuxDebInstall()).toBe(false);
   });
 
-  it("deb 安装关闭退出时自动安装，避免普通退出触发同步 pkexec 卡住", async () => {
+  it("deb 开启一键更新时仍不在普通退出时安装，AppImage 保持原策略", async () => {
     mockDebPackage();
     const mod = await importFreshWithUpdaterMock();
-    mod.initAutoUpdater(() => null);
+    mod.initAutoUpdater(() => null, undefined, undefined, { installAfterDownload: true });
+    expect(mod.getUpdateState().installAfterDownload).toBe(true);
     expect(lastFakeUpdater.autoInstallOnAppQuit).toBe(false);
 
     mockDebPackage("AppImage");
     const mod2 = await importFreshWithUpdaterMock();
-    mod2.initAutoUpdater(() => null);
+    mod2.initAutoUpdater(() => null, undefined, undefined, { installAfterDownload: true });
+    expect(mod2.getUpdateState().installAfterDownload).toBe(false);
     expect(lastFakeUpdater.autoInstallOnAppQuit).toBe(true);
+  });
+
+  it("手动点击后下载校验完成即请求系统授权，取消后复用安装包", async () => {
+    mockDebPackage();
+    respondLatestJson({ version: "0.9.5" });
+    mockUpdaterCheckForUpdates.mockResolvedValueOnce(undefined);
+    let finishDownload!: () => void;
+    mockUpdaterDownloadUpdate.mockClear().mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => { finishDownload = resolve; });
+      emitUpdaterEvent("update-downloaded", { version: "0.9.5", downloadedFile: DEB_PATH });
+    });
+    mockInstallLinuxDeb.mockResolvedValueOnce({ ok: false, reason: "auth-failed" })
+      .mockResolvedValueOnce({ ok: true });
+    const cleanup = vi.fn(), markQuitting = vi.fn();
+    const mod = await importFreshWithUpdaterMock();
+    mod.initAutoUpdater(() => null, cleanup, markQuitting, { installAfterDownload: true });
+
+    const updating = mod.downloadUpdate();
+    await vi.waitFor(() => expect(finishDownload).toBeTypeOf("function"));
+    expect(mockInstallLinuxDeb).not.toHaveBeenCalled();
+    finishDownload();
+    expect(await updating).toEqual({
+      success: false, canceled: true, error: "Claw.AutoUpdater.linuxAuthFailed",
+    });
+    expect(mod.getUpdateState()).toMatchObject({ status: "downloaded", version: "0.9.5", hint: undefined });
+    expect(mockInstallLinuxDeb).toHaveBeenCalledWith(expect.objectContaining({ debPath: DEB_PATH }));
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(markQuitting).not.toHaveBeenCalled();
+    expect(mockAppQuit).not.toHaveBeenCalled();
+    expect(lastFakeUpdater.autoInstallOnAppQuit).toBe(false);
+
+    expect(await mod.installUpdate()).toEqual({ success: true });
+    expect(mockUpdaterDownloadUpdate).toHaveBeenCalledOnce();
+    expect(mockInstallLinuxDeb).toHaveBeenCalledTimes(2);
+    expect(mockAppQuit).toHaveBeenCalledOnce();
   });
 
   it("安装成功且重启已安排后才清理并退出", async () => {
@@ -1547,7 +1584,6 @@ describe("Linux deb 安装形态", () => {
   });
 
   it.each([
-    ["auth-failed", "Claw.AutoUpdater.linuxAuthFailed"],
     ["unavailable", "Claw.AutoUpdater.linuxManualInstall"],
     ["install-failed", "Claw.AutoUpdater.linuxInstallFailed"],
     ["needs-desktop-restart", "Claw.AutoUpdater.linuxNeedsDesktopRestart"],
@@ -2050,6 +2086,7 @@ describe("自动下载更新（默认关闭）", () => {
   afterEach(async () => {
     vi.clearAllTimers();
     vi.useRealTimers();
+    delete (process as any).resourcesPath;
     const { readSetting } = await import("../db");
     vi.mocked(readSetting).mockReset();
   });
@@ -2067,18 +2104,26 @@ describe("自动下载更新（默认关闭）", () => {
     expect(mod.getUpdateState().status).toBe("downloaded");
   });
 
-  it.each(["win32", "darwin"])("%s 启动后自动下载，即使手动更新策略是一键安装也不重启", async platform => {
+  it.each(["win32", "darwin", "linux-deb"])("%s 启动后自动下载，即使手动更新策略是一键安装也不重启", async platform => {
     if (platform === "win32") mockWin32();
+    if (platform === "linux-deb") {
+      mockLinux();
+      (process as any).resourcesPath = "/opt/NuwaClaw/resources";
+      mockReadFileSync.mockReturnValueOnce("deb\n");
+    }
+    mockInstallLinuxDeb.mockClear();
     preference = true;
     const cleanup = vi.fn(), markQuitting = vi.fn();
     const mod = await importFreshWithUpdaterMock();
     mod.initAutoUpdater(() => null, cleanup, markQuitting, { installAfterDownload: true });
     await vi.advanceTimersByTimeAsync(1000);
+    expect(mod.getUpdateState().installAfterDownload).toBe(true);
     expect(mockUpdaterDownloadUpdate).toHaveBeenCalledOnce();
     expect(mod.getUpdateState()).toMatchObject({ status: "downloaded", version: "0.9.5" });
     expect(cleanup).not.toHaveBeenCalled();
     expect(markQuitting).not.toHaveBeenCalled();
     expect(mockUpdaterQuitAndInstall).not.toHaveBeenCalled();
+    expect(mockInstallLinuxDeb).not.toHaveBeenCalled();
     expect(mockWindowsCommit).not.toHaveBeenCalled();
     expect(mockAppQuit).not.toHaveBeenCalled();
     await mod.checkForUpdates({ background: true });
