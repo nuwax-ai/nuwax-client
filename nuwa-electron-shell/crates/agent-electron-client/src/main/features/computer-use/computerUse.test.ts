@@ -1442,6 +1442,20 @@ describe("multiwindow native handoff lifecycle", () => {
 });
 
 describe("Linux legacy target migration", () => {
+  it("uses CUA Driver for a saved desktop preference and rejects switching to desktop", async () => {
+    Object.defineProperty(process, "platform", { value: "linux", configurable: true });
+    try {
+      vi.resetModules(); cuaModule = await loadCua();
+      mocks.settings.set("computerUsePreferences.v1", { computerUseEngine: "agent-desktop" });
+      expect((await getCuaStatus()).engine).toBe("cua-driver");
+      expect(await cuaModule.setCuaEngine("agent-desktop")).toMatchObject({
+        success: false, error: "engineCapabilityUnsupported", status: { engine: "cua-driver" },
+      });
+      expect(mocks.spawnCalls).toHaveLength(0);
+    } finally {
+      Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
+    }
+  });
   it("binds a fresh native target before replacing the zero-ID helper policy", async () => {
     Object.defineProperty(process, "platform", { value: "linux", configurable: true });
     vi.resetModules(); cuaModule = await loadCua();

@@ -190,6 +190,14 @@ describe("ComputerUseSettings", () => {
     expect(html).not.toContain("Claw.Settings.computerUse.permissions");
     expect(html).toContain("Claw.Settings.computerUse.setupSection");
   });
+  it("shows only CUA Driver and disables engine selection on Linux", () => {
+    vi.stubGlobal("navigator", { platform: "Linux aarch64" });
+    render();
+    const select = harness.selects.find(select => select.options?.some((option: any) => option.value === "cua-driver"));
+    expect(select.disabled).toBe(true);
+    expect(select.value).toBe("cua-driver");
+    expect(select.options.map((option: any) => option.value)).toEqual(["cua-driver"]);
+  });
   it("selects the new engine through the host API and displays its supported scope", async () => {
     render();
     const select = harness.selects.find(select => select.options?.some((option: any) => option.value === "agent-desktop"));

@@ -52,6 +52,7 @@ let switchingEngine = false;
 let desktopAdapter: AgentDesktopAdapter | undefined;
 let desktopPermissionAttempt: { epoch: number; controller: AbortController; promise: Promise<CuaPermissionsResult> } | undefined;
 function selectedEngine(): ComputerUseEngine {
+  if (IS_LINUX) return "cua-driver";
   return activeEngine ?? (readCuaPreferences().computerUseEngine === "agent-desktop" ? "agent-desktop" : "cua-driver");
 }
 function desktopExecutable(): string | null {
@@ -1129,6 +1130,7 @@ export async function getCuaStatus(): Promise<CuaStatus> {
 export async function setCuaEngine(value: unknown): Promise<{ success: boolean; error?: string; status: CuaStatus }> {
   if (value !== "cua-driver" && value !== "agent-desktop") return { success: false, error: "invalidEngine", status: await getCuaStatus() };
   if (!(computerUseHost().isAuthenticated?.() ?? true)) return { success: false, error: "loginRequired", status: await getCuaStatus() };
+  if (IS_LINUX && value === "agent-desktop") return { success: false, error: "engineCapabilityUnsupported", status: await getCuaStatus() };
   if (switchingEngine) return { success: false, error: "engineBusy", status: await getCuaStatus() };
   if (value === selectedEngine()) return { success: true, status: await getCuaStatus() };
   if (engineBusy()) return { success: false, error: "engineBusy", status: await getCuaStatus() };

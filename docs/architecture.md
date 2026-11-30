@@ -25,6 +25,8 @@
 
 设置中的执行引擎按本机保存在 `computerUsePreferences.v1.computerUseEngine`，缺省为 CUA Driver。活跃或暂停中的任务及配置操作期间拒绝切换。切换会撤销旧连接和观察引用；失败的输入不自动重放，也不自动改选另一引擎。
 
+Linux 暂时只支持 CUA Driver：设置中不可切换执行引擎，旧配置即使保存了 Agent Desktop 也按 CUA Driver 运行，主进程拒绝切换到 Agent Desktop。
+
 Agent Desktop 固定使用 `1.2.0`。macOS/Linux 资源验证 npm 归档 SHA512 与原生文件 SHA256；Windows 从锁定的上游提交编译，应用 `third-party/patches/agent-desktop-windows-no-focus.patch` 关闭 UI Automation 对 Invoke/SetValue 的自动焦点，`source.json` 记录源码归档、补丁、工具链和二进制摘要。仅 Agent Desktop 的准备缓存随这些输入失效，CUA/capture 缓存配方保持独立。它经内部适配器进入现有 `CuaMcpGateway`，共用会话授权、窗口范围、黑名单、敏感操作确认和任务预算；官方完整 MCP 及任意进程启动能力不直接暴露给模型。原生引用仅保留在对应连接的观察记录中，模型继续使用宿主返回的快照和元素编号。
 
 原生调用成功且报告 `delivered_unverified` 时，适配层保留“已送达、须观察效果”的语义，退休本次快照，允许重新读取；不能据此声称业务效果已验证或重放输入。`delivery_uncertain`、缺失投递证明、传输中断和原生错误仍按未知结果暂停。任务清理后的重复撤销会再次确认租约已排空，不重新激活输入。

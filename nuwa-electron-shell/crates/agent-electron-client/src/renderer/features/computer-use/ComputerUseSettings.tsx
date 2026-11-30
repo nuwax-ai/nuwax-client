@@ -49,6 +49,7 @@ export function ComputerUseSettings({ t, Row, api }: { t: T; Row: Row; api?: Com
   const authorizationGeneration = useRef(0);
   useEffect(() => () => { authorizationGeneration.current++; }, []);
   const isMacPlatform = /mac/i.test(navigator.platform);
+  const isLinuxPlatform = /linux/i.test(navigator.platform);
   const [cuaStatus, setCuaStatus] = useState<ComputerUseStatus | null>(null);
   const [cuaEnablePendingPermission, setCuaEnablePendingPermission] = useState(false);
   const [cuaApplying, setCuaApplying] = useState(false);
@@ -287,10 +288,10 @@ export function ComputerUseSettings({ t, Row, api }: { t: T; Row: Row; api?: Com
         </span>}
         control={<Select size="small" style={{ width: 240 }}
           value={cuaStatus?.engine ?? "cua-driver"}
-          disabled={!api?.setEngine || !cuaStatus || cuaStatus.engineBusy || cuaApplying || cuaInstalling || cuaPermChecking || pending}
+          disabled={isLinuxPlatform || !api?.setEngine || !cuaStatus || cuaStatus.engineBusy || cuaApplying || cuaInstalling || cuaPermChecking || pending}
           options={[
             { value: "cua-driver", label: t("Claw.Settings.computerUse.engineCua") },
-            { value: "agent-desktop", label: t("Claw.Settings.computerUse.engineDesktop") },
+            ...(!isLinuxPlatform ? [{ value: "agent-desktop", label: t("Claw.Settings.computerUse.engineDesktop") }] : []),
           ]}
           onChange={async engine => {
             setCuaApplying(true);
