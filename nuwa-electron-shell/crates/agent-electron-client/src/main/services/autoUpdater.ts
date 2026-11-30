@@ -516,7 +516,8 @@ let downloadTask: Promise<UpdateResult> | null = null;
 function usesOneClickUpdate(): boolean {
   return (
     installAfterDownload &&
-    (process.platform === "win32" || process.platform === "darwin") &&
+    (process.platform === "win32" || process.platform === "darwin" ||
+      (process.platform === "linux" && isLinuxDebInstall())) &&
     canAutoUpdate()
   );
 }
@@ -790,7 +791,7 @@ async function doCheckViaLatestJson(
  *                quitAndInstall 前会 await（上限 INSTALL_CLEANUP_TIMEOUT_MS）
  * @param onMarkQuitting 在调用 quitAndInstall 前调用，用于设置主进程的 isQuitting/isInstallingUpdate 标志，
  *                       防止窗口 close 被拦截，并让 before-quit 不阻止退出
- * @param options installAfterDownload：Windows NSIS / macOS 下载校验后直接安装，默认关闭
+ * @param options installAfterDownload：Windows NSIS / macOS / Linux deb 手动下载校验后进入安装，默认关闭
  */
 export function initAutoUpdater(
   getWindow: () => BrowserWindow | null,
@@ -1128,7 +1129,7 @@ export async function showUpdateDialogFlow(): Promise<void> {
     }
     const dlResult = await downloadUpdate();
     if (!dlResult.success) {
-      if (dlResult.error)
+      if (!dlResult.canceled && dlResult.error)
         showModal({
           type: "error",
           title: t("Claw.AutoUpdater.downloadFailed"),
@@ -1424,7 +1425,11 @@ async function installDownloadedUpdate(): Promise<UpdateResult> {
   }
   setState({ status: "installing", progress: undefined });
   const result = await applyDownloadedUpdate();
-  if (!result.success) setState({ status: "error", error: result.error, hint: undefined });
+  if (result.canceled) {
+    setState({ status: "downloaded", error: undefined, hint: undefined });
+  } else if (!result.success) {
+    setState({ status: "error", error: result.error, hint: undefined });
+  }
   return result;
 }
 
@@ -1551,10 +1556,7 @@ async function prepareForInstall(): Promise<void> {
   }
 }
 
-async function installLinuxDebUpdate(): Promise<{
-  success: boolean;
-  error?: string;
-}> {
+async function installLinuxDebUpdate(): Promise<UpdateResult> {
   if (linuxDebInstalled) {
     return { success: false, error: t("Claw.AutoUpdater.linuxRestartAfterInstall") };
   }
@@ -1593,15 +1595,15 @@ async function installLinuxDebUpdate(): Promise<{
       return { success: true };
     }
     log.warn(`[AutoUpdater] deb install not completed: ${result.reason}`);
+    if (result.reason === "auth-failed") {
+      return { success: false, canceled: true, error: t("Claw.AutoUpdater.linuxAuthFailed") };
+    }
     if (result.reason === "needs-desktop-restart") {
       return { success: false, error: t("Claw.AutoUpdater.linuxNeedsDesktopRestart") };
     }
-    const error =
-      result.reason === "auth-failed"
-        ? t("Claw.AutoUpdater.linuxAuthFailed")
-        : result.reason === "unavailable"
-          ? t("Claw.AutoUpdater.linuxManualInstall", debPath)
-          : t("Claw.AutoUpdater.linuxInstallFailed", logPath);
+    const error = result.reason === "unavailable"
+      ? t("Claw.AutoUpdater.linuxManualInstall", debPath)
+      : t("Claw.AutoUpdater.linuxInstallFailed", logPath);
     return { success: false, error };
   } catch (err: any) {
     log.error("[AutoUpdater] deb install error:", err.message);
