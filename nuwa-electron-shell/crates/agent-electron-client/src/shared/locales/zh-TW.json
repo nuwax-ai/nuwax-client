@@ -1145,6 +1145,8 @@
   "Claw.Capture.quality.high": "高",
   "Claw.Capture.quality.medium": "中",
   "Claw.Capture.quality.low": "低",
+  "Claw.Capture.shareScreen": "分享螢幕",
+  "Claw.Capture.chooseShareSource": "選擇要分享的螢幕或視窗",
   "Claw.Capture.screen": "全螢幕",
   "Claw.Capture.window": "視窗",
   "Claw.Capture.region": "區域",
