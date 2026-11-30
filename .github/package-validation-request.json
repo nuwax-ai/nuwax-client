@@ -1,6 +1,6 @@
 {
-  "series": "macos-dmg-apfs-20261028",
-  "baselineTag": "v3.0.25-beta.3",
-  "platforms": "mac-x64",
-  "request": "2-intel-apfs-staging-signed-package"
+  "series": "client-meeting-windows",
+  "baselineTag": "v3.3.0-beta.19",
+  "platforms": "windows-x64",
+  "request": "meeting-popout-and-screen-share"
 }
