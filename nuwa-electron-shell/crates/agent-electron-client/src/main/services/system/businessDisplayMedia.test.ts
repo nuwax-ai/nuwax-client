@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { Session, WebContents } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { BUSINESS_DISPLAY_CAPTURE_CANCELLED } from "@shared/businessDisplayCaptureCancellation";
 
 const mocks = vi.hoisted(() => ({
   getSources: vi.fn(),
@@ -23,7 +24,10 @@ const origin = "https://business.example";
 const source = { id: "screen:0:0", name: "Screen 1" };
 
 function fixture() {
-  const frame = { origin, url: origin + "/instant-message", detached: false };
+  const frame = {
+    origin, url: origin + "/instant-message", detached: false,
+    executeJavaScript: vi.fn<(code: string) => Promise<void>>().mockResolvedValue(undefined),
+  };
   const contents = Object.assign(new EventEmitter(), {
     mainFrame: frame,
     isDestroyed: () => false,
@@ -50,10 +54,33 @@ beforeEach(() => {
 
 describe("business display capture", () => {
   it("returns only the selected video source", async () => {
-    const { send } = fixture();
+    const { frame, send } = fixture();
     const callback = send();
     await vi.waitFor(() => expect(callback.mock.calls).toEqual([[{ video: source }]]));
     expect(mocks.pick).toHaveBeenCalledTimes(1);
+    expect(frame.executeJavaScript).not.toHaveBeenCalled();
+  });
+
+  it("notifies the current page of dismissal before rejecting native capture", async () => {
+    const { frame, send } = fixture();
+    mocks.pick.mockResolvedValueOnce(undefined);
+    let notified!: () => void;
+    frame.executeJavaScript.mockImplementationOnce(() => new Promise(resolve => { notified = resolve; }));
+    const callback = send();
+    await vi.waitFor(() => expect(frame.executeJavaScript).toHaveBeenCalledWith(
+      expect.stringContaining(BUSINESS_DISPLAY_CAPTURE_CANCELLED),
+    ));
+    expect(callback).not.toHaveBeenCalled();
+    notified();
+    await vi.waitFor(() => expect(callback.mock.calls).toEqual([[null]]));
+  });
+
+  it("does not report a picker failure as a dismissal", async () => {
+    const { frame, send } = fixture();
+    mocks.pick.mockRejectedValueOnce(new Error("Picker failed to open"));
+    const callback = send();
+    await vi.waitFor(() => expect(callback.mock.calls).toEqual([[null]]));
+    expect(frame.executeJavaScript).not.toHaveBeenCalled();
   });
 
   it("does not enumerate sources without a trusted, current main-frame user gesture", () => {
@@ -67,7 +94,7 @@ describe("business display capture", () => {
   });
 
   it("dismisses the chooser on a new document and discards a stale choice", async () => {
-    const { contents, send } = fixture();
+    const { contents, frame, send } = fixture();
     let select!: () => void;
     mocks.pick.mockImplementationOnce(() => new Promise(resolve => { select = () => resolve(source); }));
     const callback = send();
@@ -78,6 +105,7 @@ describe("business display capture", () => {
     expect(signal.aborted).toBe(true);
     select();
     await vi.waitFor(() => expect(callback.mock.calls).toEqual([[null]]));
+    expect(frame.executeJavaScript).not.toHaveBeenCalled();
     const retry = send();
     await vi.waitFor(() => expect(retry.mock.calls).toEqual([[{ video: source }]]));
   });

@@ -3,8 +3,9 @@ import { buildSpaDocumentUrl, SPA_RESTORE_ARGUMENT } from "@shared/utils/spaDocu
 
 const expose = vi.hoisted(() => vi.fn());
 const invoke = vi.hoisted(() => vi.fn());
+const executeInMainWorld = vi.hoisted(() => vi.fn());
 vi.mock("electron", () => ({
-  contextBridge: { exposeInMainWorld: expose },
+  contextBridge: { exposeInMainWorld: expose, executeInMainWorld },
   ipcRenderer: { on: vi.fn(), send: vi.fn(), invoke },
 }));
 
@@ -18,6 +19,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   expose.mockClear();
   invoke.mockReset();
+  executeInMainWorld.mockClear();
 });
 
 async function loadAt(href: string, allowlist: string | null = encodeURIComponent(JSON.stringify(["https://business.example"])), mainGuest = false) {
@@ -76,6 +78,24 @@ describe("commercial guest preload origin guard", () => {
   it("does not expose any bridge after cross-origin navigation", async () => {
     await loadAt("https://external.example");
     expect(expose).not.toHaveBeenCalled();
+    expect(executeInMainWorld).not.toHaveBeenCalled();
+  });
+
+  it("treats only the active picker dismissal as a capture cancellation", async () => {
+    await loadAt("https://business.example/instant-message");
+    expect(executeInMainWorld).toHaveBeenCalledOnce();
+    const { func, args: [cancelEvent] } = executeInMainWorld.mock.calls[0][0];
+    const rawFailure = new DOMException("Invalid capture constraints", "AbortError");
+    const mediaDevices = { getDisplayMedia: vi.fn().mockRejectedValue(rawFailure) };
+    const page = new EventTarget();
+    vi.stubGlobal("navigator", { mediaDevices });
+    vi.stubGlobal("window", page);
+    func(cancelEvent);
+
+    const cancelled = mediaDevices.getDisplayMedia();
+    page.dispatchEvent(new Event(cancelEvent));
+    await expect(cancelled).rejects.toMatchObject({ name: "NotAllowedError" });
+    await expect(mediaDevices.getDisplayMedia()).rejects.toBe(rawFailure);
   });
 
   it.each(["https://business.example", "http://127.0.0.1:46800", "https://mirror.example"])("exposes only the actual admitted business or mirror origin %s", async (origin) => {

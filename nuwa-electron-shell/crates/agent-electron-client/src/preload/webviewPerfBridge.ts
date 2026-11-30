@@ -22,6 +22,10 @@ import { featureNamespaces } from "./features";
 import { CAN_USE_IPC } from "@shared/hostCapabilities";
 import { createCanUse } from "./canUse";
 import { installWindowInteraction } from "./windowInteraction";
+import {
+  BUSINESS_DISPLAY_CAPTURE_CANCELLED,
+  installBusinessDisplayCaptureCancellation,
+} from "@shared/businessDisplayCaptureCancellation";
 
 /** 跨域导航会重新执行 preload，只有当前受信文档才获得业务桥对象。 */
 function mayExposeBusinessBridge(): boolean {
@@ -60,7 +64,14 @@ function mayExposeIMBridge(): boolean {
 
 // Umi 创建路由前同步恢复业务 URL，页面首个脚本即能挂载完整主站布局。
 if (typeof window !== "undefined") {
-  restoreSpaDocumentRoute(mayExposeIMBridge() && process.argv.includes(SPA_RESTORE_ARGUMENT), window);
+  const isBusinessDocument = mayExposeIMBridge();
+  restoreSpaDocumentRoute(isBusinessDocument && process.argv.includes(SPA_RESTORE_ARGUMENT), window);
+  if (isBusinessDocument) {
+    contextBridge.executeInMainWorld?.({
+      func: installBusinessDisplayCaptureCancellation,
+      args: [BUSINESS_DISPLAY_CAPTURE_CANCELLED],
+    });
+  }
 }
 
 const im: IMReceiverBridge = {
