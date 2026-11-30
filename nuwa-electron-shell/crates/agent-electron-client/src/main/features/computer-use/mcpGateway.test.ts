@@ -13,12 +13,17 @@ import { CuaElementIndex, resolveAndGuardCuaCall } from "./cuaTargeting";
 import { scopeCuaCall } from "./windowScope";
 
 const cleanups: Array<() => Promise<void> | void> = [];
-const catalog = async () => ["get_desktop_state", "get_window_state", "click"].map(name => ({
+const removedBrowserTools = ["get_browser_state", "browser_click", "page"];
+const catalog = async () => ["get_desktop_state", "get_window_state", "click", ...removedBrowserTools].map(name => ({
   name, inputSchema: { type: "object" }, description: name,
 }));
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 const fakeDriver = `
 let cursorEnables=0,cursorEnabled=null;
+const tools = [
+ {name:'click',inputSchema:{type:'object',properties:{element_token:{type:'string'}}}},
+ ...['check_for_update', ...${JSON.stringify(removedBrowserTools)}].map(name => ({name, inputSchema:{type:'object'}})),
+];
 require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
  const m=JSON.parse(line);if(m.id===undefined)return;
  if(m.params?.name==='set_agent_cursor_enabled'){cursorEnables++;cursorEnabled=m.params.arguments.enabled;}
@@ -26,7 +31,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
  const a=m.params?.arguments??{};
  if(a.hang)return;
  const structuredContent=a.wireReport?{wireArgs:a}:a.cursorReport?{cursorEnables,cursorEnabled}:a.refuse?{status:'refused',refusal:{code:'invalid_snapshot_id'}}:(a.snapshot||a.elements)?{snapshot_id:a.snapshot,elements:a.elements}:undefined;
- process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{tools:m.method==='tools/list'?[{name:'click',inputSchema:{type:'object',properties:{element_token:{type:'string'}}}},{name:'check_for_update'}]:undefined,isError:a.fail===true,structuredContent,content:[{type:'text',text:'ok'}]}})+'\\n');
+ process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{tools:m.method==='tools/list'?tools:undefined,isError:a.fail===true,structuredContent,content:[{type:'text',text:'ok'}]}})+'\\n');
 });`;
 
 async function fixture(timeoutMs = 3000, authorize?: (grant: unknown) => string | null,
@@ -537,6 +542,17 @@ describe("multi-window MCP transport", () => {
   });
 });
 describe("CUA MCP gateway over real local sockets", () => {
+  it.each([
+    { source: "helper transport", readCatalog: undefined, expectedTools: ["click"] },
+    { source: "host catalog", readCatalog: catalog, expectedTools: ["get_desktop_state", "get_window_state", "click"] },
+  ])("filters out browser tools from the $source and refuses direct calls", async ({ readCatalog, expectedTools }) => {
+    const f = await fixture(3000, undefined, undefined, undefined, { catalog: readCatalog });
+    const a = await f.client();
+    expect((await a.request("tools/list")).result.tools.map((tool: { name: string }) => tool.name)).toEqual(expectedTools);
+    for (const name of removedBrowserTools) {
+      expect((await a.request("tools/call", { name })).result.structuredContent.code).toBe("toolNotAllowed");
+    }
+  });
   it("forwards initialization and applies observation / ownership gates to real tool traffic", async () => {
     const f = await fixture();
     const a = await f.client(), b = await f.client();
@@ -673,8 +689,9 @@ describe("CUA MCP gateway over real local sockets", () => {
     expect(init.result.instructions).toContain("blacklist");
     expect(init.result.instructions).toContain("sensitiveTarget");
     expect(init.result.instructions).toContain("confirmationRequired");
-    expect(init.result.instructions).toContain("nuwax_browser_");
-    const clickNote = "[Nuwax] Prefer element_index from the latest observation. Pixel x/y is last resort; the host rewrites a covering hit to element_index. Keep Background delivery; do not pass foreground:true. For web page content prefer nuwax_browser_*; this path is for native apps.";
+    expect(init.result.instructions).toContain("use a browser MCP available in this session");
+    expect(init.result.instructions).not.toContain("nuwax_browser_");
+    const clickNote = "[Nuwax] Prefer element_index from the latest observation. Pixel x/y is last resort; the host rewrites a covering hit to element_index. Keep Background delivery; do not pass foreground:true.";
     for (let i = 0; i < 2; i++) {
       const [click] = (await a.request("tools/list")).result.tools;
       expect(click.description).toBe(clickNote);

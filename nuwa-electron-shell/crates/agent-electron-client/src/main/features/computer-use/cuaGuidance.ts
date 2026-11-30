@@ -15,8 +15,7 @@ const COMMON = [
   "6. You choose the operating window. Do not ask the user to pick desktop vs window. Skip any app or window the host marks as blacklisted; a blacklist skip is not a targeting miss.",
   "7. If the host replies sensitiveTarget, that control is a password field, payment field, or privilege-granting system dialog. Do not retry it. Ask the user to complete it themselves.",
   "8. If the host replies confirmationRequired, stop and wait. The user must allow that sensitive action once; do not retry it unchanged until they do. Unrestricted mode still honors the blacklist and sensitiveTarget denials.",
-  "- Web page content belongs to the built-in browser: use nuwax_browser_* for page reads, clicks, typing, scrolling and tabs; it owns the page and its logged-in session. Computer Use has no browser/CDP tools, so do not look for get_browser_state or browser_* here.",
-  "- Native browser chrome (permission prompts, native file pickers, extension UI) is still native UI: use window tools for it.",
+  "- For web page content and tabs, use a browser MCP available in this session. Use Computer Use window tools for native browser UI such as permission prompts and file pickers.",
   "- A refused or scopeViolation reply did nothing. Observe again and choose a different action; do not resend the same coordinates.",
   "- An uncertain result pauses the task for the user. After resuming, observe first and check whether the previous action already took effect. Never redo an uncertain action through a different tool.",
 ];
@@ -39,8 +38,7 @@ const TOOL_NOTES: Record<string, (scope: CuaScope) => string | null> = {
   get_desktop_state: () => `Whole-screen observation. Refreshes your allowance of ${N} writes on native windows. Prefer get_window_state when targeting one app.`,
   click: (scope) => scope.kind === "window"
     ? "Use element_index from the latest observation. Pixel coordinates and foreground:true are rejected. Keep Background delivery."
-    : "Prefer element_index from the latest observation. Pixel x/y is last resort; the host rewrites a covering hit to element_index. Keep Background delivery; do not pass foreground:true. For web page content prefer nuwax_browser_*; this path is for native apps.",
-  type_text: () => "For web page content prefer nuwax_browser_type.",
+    : "Prefer element_index from the latest observation. Pixel x/y is last resort; the host rewrites a covering hit to element_index. Keep Background delivery; do not pass foreground:true.",
   set_value: () => "Use element_index from the latest observation. Do not target by pixel coordinates.",
   scroll: () => "Use element_index from the latest observation when a scrollable element exists.",
   set_agent_cursor_enabled: () => "Toggles the simulated overlay cursor (not the user's mouse). The host enables it by default for an active task.",

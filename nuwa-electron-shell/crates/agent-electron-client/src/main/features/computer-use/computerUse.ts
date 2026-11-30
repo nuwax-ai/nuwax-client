@@ -395,8 +395,7 @@ const HELPER_TEAM_ID = "89GQ2RJVW7";
 // Opaque trajectory replay would bypass per-action observation and step budgets.
 const CUA_DENIED_TOOLS = ["check_for_update", "install_ffmpeg", "replay_trajectory"];
 // 仅暴露已审过的 driver 工具；driver 升级新增的工具须显式审核后加入。
-// 网页由内置 nuwax-browser 承担，CUA 不再暴露 browser_* / get_browser_state / page，
-// 避免两套网页操作路径在 scope、登录态和会话授权上互相冲突。
+// 网页交给会话可用的浏览器 MCP，CUA 白名单仅包含桌面与原生窗口工具。
 const CUA_ALLOWED_TOOLS = [
   "bring_to_front", "check_permissions", "click", "clipboard_read", "clipboard_write",
   "double_click", "drag", "end_session", "escalate_session",
