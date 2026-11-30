@@ -3,6 +3,7 @@ const mocks = vi.hoisted(() => ({
   settings: new Map<string, unknown>(),
   fetch: vi.fn(),
   isPackaged: true,
+  appVersion: "3.3.0-beta.20",
   ticketUsable: true,
   development: false,
   epoch: 0,
@@ -14,6 +15,7 @@ vi.mock("@shared/constants", async original => ({
 vi.mock("electron", () => ({
   // getter 双向绑定：dev 种值分支测试可按用例切 isPackaged
   app: {
+    getVersion: () => mocks.appVersion,
     get isPackaged() {
       return mocks.isPackaged;
     },
@@ -90,6 +92,7 @@ beforeEach(() => {
   mocks.settings.set("nuwax.cookieAuthMigrated", true);
   mocks.fetch.mockReset();
   mocks.isPackaged = true;
+  mocks.appVersion = "3.3.0-beta.20";
   mocks.ticketUsable = true;
   mocks.epoch = 0;
   delete process.env.NUWAX_SERVER_HOST;
@@ -131,8 +134,13 @@ describe("commercial registration protocol", () => {
       "commercial-device",
     );
   });
-  it.each([false, true])("registers with cookie, product device and the matching profile name (development=%s)", async development => {
+  it.each([
+    { development: false, appVersion: "3.3.0-beta.20", registeredVersion: "3.3.0-beta.20" },
+    { development: false, appVersion: "v3.3.0", registeredVersion: "3.3.0" },
+    { development: true, appVersion: "v3.3.0-alpha.2", registeredVersion: "3.3.0-alpha.2" },
+  ])("registers the running version $appVersion as $registeredVersion (development=$development)", async ({ development, appVersion, registeredVersion }) => {
     mocks.development = development;
+    mocks.appVersion = appVersion;
     mocks.settings.set("step1_config", { serverHost: origin });
     mocks.settings.set(`nuwax.ticket.${origin}`, "ticket-1");
     mocks.fetch
@@ -154,7 +162,10 @@ describe("commercial registration protocol", () => {
     expect(body.computerName).toBe(development ? "fengfei-mac-xx Dev" : "fengfei-mac-xx");
     expect(getComputerName()).toBe(body.computerName);
     expect(body.savedKey).toBeUndefined();
-    expect(body.sandboxConfigValue.fileServerPort).toBe(61005);
+    expect(body.sandboxConfigValue).toMatchObject({
+      fileServerPort: 61005,
+      version: registeredVersion,
+    });
     expect(mocks.settings.get("auth.config_key")).toBe("new");
     expect(start).toHaveBeenCalledTimes(1);
   });

@@ -1,5 +1,7 @@
 export interface SandboxValue {
   hostWithScheme?: string;
+  /** 无 v 前缀的完整客户端版本，旧客户端的注册记录可能缺失。 */
+  version?: string;
   agentPort: number;
   vncPort: number;
   fileServerPort: number;

@@ -109,7 +109,7 @@ vi.mock("electron", () => ({
   // app.on：registerCuaQuitCleanup（will-quit 停 daemon）与 fullDiskAccess
   // boot 钩子（browser-window-created/focus）在注册期挂监听
   shell: { openExternal: mocks.openExternal },
-  app: { isPackaged: false, on: vi.fn(), getAppPath: () => process.cwd(), relaunch: mocks.relaunch, quit: mocks.quit },
+  app: { isPackaged: false, getVersion: () => "3.3.0-beta.20", on: vi.fn(), getAppPath: () => process.cwd(), relaunch: mocks.relaunch, quit: mocks.quit },
   powerMonitor: { on: vi.fn() },
   nativeTheme: { shouldUseDarkColors: false },
   ipcMain: {
