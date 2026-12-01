@@ -19,13 +19,6 @@
 // 这里使用 typeof + 静态常量名，保证：
 // 1) 渲染进程可被 Vite 正确注入；
 // 2) 主进程未注入时不会抛 ReferenceError。
-function getViteFlagLogFullSecrets(): boolean {
-  return (
-    typeof __LOG_FULL_SECRETS__ !== "undefined" &&
-    (__LOG_FULL_SECRETS__ === true || __LOG_FULL_SECRETS__ === "true")
-  );
-}
-
 function getViteFlagDarkTheme(): boolean {
   return (
     typeof __DARK_THEME__ !== "undefined" &&
@@ -63,9 +56,6 @@ function isDevEnv(): boolean {
 }
 
 export const FEATURES = {
-  LOG_FULL_SECRETS:
-    getViteFlagLogFullSecrets() ||
-    getProcessFlag("NUWAX_AGENT_LOG_FULL_SECRETS"),
   /** 开发排查：在 pushSseEvent 打印完整 SSE wire payload（event + data） */
   LOG_SSE_PAYLOAD: getProcessFlag("NUWAX_AGENT_LOG_SSE_PAYLOAD", isDevEnv()),
   /**

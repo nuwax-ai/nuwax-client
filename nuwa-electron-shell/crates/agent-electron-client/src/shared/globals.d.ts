@@ -4,6 +4,5 @@
  */
 
 declare const __APP_VERSION__: string;
-declare const __LOG_FULL_SECRETS__: string | boolean;
 declare const __DARK_THEME__: string | boolean;
 declare const __DEBUG_TITLEBAR_DRAG__: string | boolean;
