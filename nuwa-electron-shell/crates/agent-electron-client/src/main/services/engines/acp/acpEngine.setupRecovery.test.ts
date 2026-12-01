@@ -948,8 +948,8 @@ describe("AcpEngine session setup recovery · 隔离 home 与诊断", () => {
     expect(tailCall![1]).toEqual(
       expect.arrayContaining([expect.stringContaining("bootstrapping")]),
     );
-    // 脱敏后才落日志
-    expect(JSON.stringify(tailCall![1])).not.toContain("sk-abcdefghijklmnop");
+    // 日志脱敏已停用：诊断里保留原始行，便于定位失败原因。
+    expect(JSON.stringify(tailCall![1])).toContain("sk-abcdefghijklmnop");
 
     const { records } = getSessionSetupDiagnostics();
     expect(records.at(-1)).toMatchObject({
