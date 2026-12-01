@@ -50,6 +50,14 @@ test('inventory hashes the complete contents of large program files', t => {
   assert.equal(JSON.parse(fs.readFileSync(manifest)).fileHashes['Nuwax.exe'], createHash('sha256').update(program).digest('hex'));
 });
 
+test('Windows payload cannot overlap a project workspace retained during upgrade', t => {
+  const root = temporaryDirectory(t), app = path.join(root, 'application');
+  fs.mkdirSync(path.join(app, 'Computer-Project-Workspace.'), { recursive: true });
+  fs.writeFileSync(path.join(app, 'Nuwax.exe'), 'program');
+  const context = { appOutDir: app, arch: 1, packager: { projectDir: root, appInfo: { name: 'nuwax', productFilename: 'Nuwax' } } };
+  assert.throws(() => payload.writeUninstallPayload(context), /reserved project workspace/);
+});
+
 test('actual Windows afterPack composes updater metadata and the embedded uninstall inventory', async t => {
   const root = temporaryDirectory(t), app = path.join(root, 'win-unpacked'), resources = path.join(app, 'resources');
   fs.mkdirSync(resources, { recursive: true }); fs.writeFileSync(path.join(app, 'Nuwax.exe'), 'program');

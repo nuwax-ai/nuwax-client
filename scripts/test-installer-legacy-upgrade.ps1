@@ -28,7 +28,7 @@ function Run([string]$package, [string]$directory, [string]$flags = '') {
 try {
   foreach ($legacyRoot in $LegacyPackageRoots) {
     $old = Meta $legacyRoot
-    Assert ($old.guid -eq $current.guid -and $old.version -match '^3\.0\.(16|19)-qa\.recovery\.\d+$') 'Unexpected old QA source identity'
+    Assert ($old.guid -eq $current.guid -and $old.version -match '^3\.0\.(16|19|25)-qa\.recovery\.\d+$') 'Unexpected old QA source identity'
     $machine = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
     try {
       $key = $machine.OpenSubKey($uninstallKey)
@@ -60,7 +60,20 @@ try {
       [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file)) | Out-Null
       [IO.File]::WriteAllText($file, $current.guid)
     }
-    Assert ((Run $PackageRoot $install '--updated') -eq 0) ('Upgrade failed: ' + $old.version)
+    if ($old.version -like '3.0.25-*') {
+      $relative = 'computer-project-workspace\locked.txt'
+      $file = Join-Path $install $relative
+      [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file)) | Out-Null
+      [IO.File]::WriteAllText($file, $current.guid)
+      $sentinels += $relative
+      $handle = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite')
+      try {
+        Assert ((Run $PackageRoot $install '--updated') -eq 0) 'Upgrade failed with an open file in the project workspace'
+        Assert ([IO.File]::ReadAllText($file) -eq $current.guid) 'Upgrade modified the open project file'
+      } finally { $handle.Dispose() }
+    } else {
+      Assert ((Run $PackageRoot $install '--updated') -eq 0) ('Upgrade failed: ' + $old.version)
+    }
     Assert ((Get-FileHash -LiteralPath $exe).Hash -ieq $current.executableSha256) 'Upgrade did not install the complete new payload'
     $key = $hive.OpenSubKey($uninstallKey)
     try { Assert ($key -and $key.GetValue('DisplayVersion') -eq $current.version) 'Upgrade registration version is wrong' }
