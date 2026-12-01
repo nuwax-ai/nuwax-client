@@ -12,6 +12,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { pipeline } from "node:stream/promises";
 import { ZipArchive } from "archiver";
+import { zipEntryMode } from "./zipEntryMode";
 
 /** 日志目录之外要一并打包的条目（如引擎日志、诊断摘要）。 */
 export interface LogArchiveExtra {
@@ -81,7 +82,7 @@ async function appendExtraFile(
       );
       archive.append(buffer.subarray(0, bytesRead), {
         name,
-        mode: stat.mode,
+        mode: zipEntryMode(stat.mode, false),
         date: stat.mtime,
       });
     } finally {
@@ -91,7 +92,7 @@ async function appendExtraFile(
   }
   archive.file(source, {
     name,
-    mode: stat.mode,
+    mode: zipEntryMode(stat.mode, false),
     date: stat.mtime,
   });
 }
@@ -131,7 +132,7 @@ export async function exportLogArchive(
     const info = await lstat(directory);
     archive.append(Buffer.alloc(0), {
       name: `${name}/`,
-      mode: info.mode,
+      mode: zipEntryMode(info.mode, true),
       date: info.mtime,
     });
     const entries = await opendir(directory);
@@ -146,7 +147,7 @@ export async function exportLogArchive(
       } else if (stat.isFile()) {
         archive.file(absolute, {
           name: entryName,
-          mode: stat.mode,
+          mode: zipEntryMode(stat.mode, false),
           date: stat.mtime,
         });
       }

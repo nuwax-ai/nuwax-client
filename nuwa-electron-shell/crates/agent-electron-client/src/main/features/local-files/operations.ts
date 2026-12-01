@@ -11,6 +11,7 @@ import {
 import { pipeline } from "node:stream/promises";
 import { randomUUID } from "node:crypto";
 import { ZipArchive } from "archiver";
+import { zipEntryMode } from "../../services/utils/zipEntryMode";
 import { LocalFilesFailure } from "./files";
 
 export interface FileOperation {
@@ -136,7 +137,7 @@ export async function exportWorkspaceAtomic(
     stats.directories += 1;
     archive.append(Buffer.alloc(0), {
       name: `${relative}/`,
-      mode: dirInfo.mode,
+      mode: zipEntryMode(dirInfo.mode, true),
       date: dirInfo.mtime,
     });
     const entries = await opendir(directory);
@@ -153,7 +154,11 @@ export async function exportWorkspaceAtomic(
       else if (info.isFile()) {
         stats.files += 1;
         stats.bytes += info.size;
-        archive.file(absolute, { name, mode: info.mode, date: info.mtime });
+        archive.file(absolute, {
+          name,
+          mode: zipEntryMode(info.mode, false),
+          date: info.mtime,
+        });
       }
       // Sockets/FIFOs/device nodes are not readable files and have no ZIP representation.
     }
