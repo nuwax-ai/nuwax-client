@@ -11,7 +11,7 @@ import {
 import { pipeline } from "node:stream/promises";
 import { randomUUID } from "node:crypto";
 import { ZipArchive } from "archiver";
-import { zipEntryMode } from "../../services/utils/zipEntryMode";
+import { zipEntryMode } from "./zipEntryMode";
 import { LocalFilesFailure } from "./files";
 
 export interface FileOperation {
