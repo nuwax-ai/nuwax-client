@@ -31,6 +31,10 @@ function writeUninstallPayload({ packager, appOutDir, arch }, finalize = false) 
     for (const entry of fs.readdirSync(folder, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
       const relative = prefix + entry.name;
       if (entry.isSymbolicLink() || /[\\:\x00-\x1f]/.test(entry.name)) throw new Error('[uninstall] Unsafe payload entry');
+      // Upgrade may retain the user's workspace in place while extracting.
+      if (!prefix && entry.name.replace(/[. ]+$/, '').toLowerCase() === 'computer-project-workspace') {
+        throw new Error('[uninstall] Payload overlaps the reserved project workspace');
+      }
       if (entry.isDirectory()) {
         directories.push(relative);
         visit(path.join(folder, entry.name), `${relative}/`);

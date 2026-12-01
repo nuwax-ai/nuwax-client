@@ -486,10 +486,14 @@ function Test-DetachGuard {
   $prepared = Invoke-Recovery 'Prepare' $state $install
   Assert-True ($prepared.ExitCode -eq 0) $prepared.Output
   Write-FixtureFile "$install\unexpected.txt" 'must survive'
+  $gate = Invoke-Recovery 'TryDetach' $state
+  Assert-True ($gate.ExitCode -notin @(0, 10)) 'An occupied installation was cleared to run the legacy uninstaller.'
   $detach = Invoke-Recovery 'Detach' $state
   Assert-True ($detach.ExitCode -ne 0) 'Detach ignored a newly appeared file.'
   Assert-True ([IO.File]::ReadAllText("$install\unexpected.txt") -eq 'must survive') 'Detach deleted unknown file.'
   [IO.File]::Delete("$install\unexpected.txt")
+  $gate = Invoke-Recovery 'TryDetach' $state
+  Assert-True ($gate.ExitCode -eq 10 -and [IO.File]::Exists("$install\Uninstall Nuwax.exe")) $gate.Output
   $retry = Invoke-Recovery 'Detach' $state
   Assert-True ($retry.ExitCode -eq 0) $retry.Output
   Assert-True (-not [IO.File]::Exists("$install\Uninstall Nuwax.exe")) 'Broken uninstaller still blocks replacement.'
@@ -497,6 +501,32 @@ function Test-DetachGuard {
   Assert-True ($rollback.ExitCode -eq 0) $rollback.Output
   Assert-True ([IO.File]::ReadAllText("$install\Uninstall Nuwax.exe") -eq 'fake broken executable') 'Rollback did not restore old uninstall entry.'
   return [pscustomobject]@{ case = 'detach-and-rollback'; passed = $true }
+}
+
+function Test-OpenProjectWorkspace {
+  $caseRoot = Join-Path $fixtureRoot 'open-project-workspace'
+  $install = Join-Path $caseRoot 'installation'
+  $state = Join-Path $caseRoot 'state.txt'
+  $file = Join-Path $install 'computer-project-workspace\locked.txt'
+  Write-FixtureFile "$install\Uninstall Nuwax.exe" 'old uninstaller'
+  Write-FixtureFile "$install\Nuwax.exe" 'old app'
+  Write-FixtureFile "$install\other-personal-file.txt" 'also preserved'
+  Write-FixtureFile $file 'open project contents'
+  $handle = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite')
+  try {
+    $prepared = Invoke-Recovery 'Prepare' $state $install
+    Assert-True ($prepared.ExitCode -eq 0) $prepared.Output
+    $legacy = Invoke-Recovery 'Detach' $state
+    Assert-True ($legacy.ExitCode -ne 0) 'Accepted a legacy detachment with a retained workspace.'
+    $detach = Invoke-Recovery 'TryDetach' $state
+    Assert-True ($detach.ExitCode -eq 0 -and -not [IO.File]::Exists("$install\Uninstall Nuwax.exe")) $detach.Output
+    $rollback = Invoke-Recovery 'Rollback' $state
+    Assert-True ($rollback.ExitCode -eq 0) $rollback.Output
+    Assert-True ([IO.File]::ReadAllText("$install\Uninstall Nuwax.exe") -eq 'old uninstaller') 'Rollback lost the old uninstall entry.'
+    Assert-True ([IO.File]::ReadAllText("$install\other-personal-file.txt") -eq 'also preserved') 'Rollback lost another personal file.'
+    Assert-True ([IO.File]::ReadAllText($file) -eq 'open project contents') 'The open project file changed.'
+  } finally { $handle.Dispose() }
+  return [pscustomobject]@{ case = 'in-place-open-project-workspace-and-rollback'; passed = $true }
 }
 
 function Test-SpaceGuard {
@@ -580,6 +610,7 @@ try {
     (Test-DamagedState 'foreign-manifest'),
     (Test-MissingUninstaller),
     (Test-DetachGuard),
+    (Test-OpenProjectWorkspace),
     (Test-SpaceGuard),
     (Test-RestoreConflict 'all-conflicts' $false),
     (Test-RestoreConflict 'partial-restore' $true),

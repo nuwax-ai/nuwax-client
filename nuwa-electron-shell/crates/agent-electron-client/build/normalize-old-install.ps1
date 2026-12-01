@@ -1,5 +1,5 @@
 param(
-  [ValidateSet('Inspect', 'Prepare', 'Reconcile', 'Detach', 'Restore', 'Rollback', 'RecordPayload', 'Complete', 'Cleanup', 'RestoreRegistration')][string]$Action = 'Prepare',
+  [ValidateSet('Inspect', 'Prepare', 'Reconcile', 'TryDetach', 'Detach', 'Restore', 'Rollback', 'RecordPayload', 'Complete', 'Cleanup', 'RestoreRegistration')][string]$Action = 'Prepare',
   [string]$InstallDir,
   [Alias('RecoveryPathFile')][Parameter(Mandatory = $true)][string]$StatePath,
   [string]$PayloadInventoryPath,
@@ -13,10 +13,9 @@ param(
   [string]$UninstallRegistryKey
 )
 
-# The old electron-builder uninstaller recursively removes InstallDir. Preserve
-# every old top-level entry by renaming it to a sibling on the same volume before
-# the uninstaller starts. Moving a parent also preserves nested reserved device
-# names and trailing dots/spaces without enumerating those paths.
+# Some legacy uninstallers recursively remove InstallDir. Move old entries out
+# on the same volume before running one. A project workspace can stay in place
+# if the installer instead detaches the old uninstaller without executing it.
 $ErrorActionPreference = 'Stop'
 trap {
   $failure = [ordered]@{ atUtc = [DateTime]::UtcNow.ToString('o'); action = $Action; installDir = $InstallDir;
@@ -27,6 +26,8 @@ trap {
   exit 1
 }
 $uninstallerName = 'Uninstall Nuwax.exe'
+# The build-time payload inventory rejects this reserved top-level name.
+$projectWorkspaceName = 'computer-project-workspace'
 # Known payload files stay in recovery. Payload directories can also contain
 # user files; restore missing descendants without replacing the new payload.
 $appEntryNames = @(
@@ -303,6 +304,12 @@ function Move-Entry([string]$Source, [string]$Destination, [bool]$IsDirectory) {
   }
 }
 
+function Test-ProjectWorkspaceDirectory([string]$Path) {
+  if (-not [string]::Equals([IO.Path]::GetFileName($Path), $projectWorkspaceName, $pathComparison)) { return $false }
+  $attributes = [IO.File]::GetAttributes($Path)
+  return ($attributes -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint)) -eq [IO.FileAttributes]::Directory
+}
+
 function Restore-PayloadExtras([string]$Source, [string]$Destination) {
   $extendedSource = Get-ExtendedPath $Source
   $extendedDestination = Get-ExtendedPath $Destination
@@ -373,6 +380,7 @@ if ($Action -in @('Inspect', 'Prepare', 'Reconcile', 'RecordPayload', 'Complete'
   $root = [System.IO.Path]::GetFullPath($InstallDir).TrimEnd([char]92)
 } else {
   if (-not $recoveryDir) {
+    if ($Action -in @('TryDetach', 'Detach')) { throw 'Cannot verify detachment without prepared recovery state.' }
     Write-Output 'No recovery state; nothing to restore.'
     exit 0
   }
@@ -602,14 +610,21 @@ if ($Action -eq 'RestoreRegistration') {
   exit 0
 }
 
-if ($Action -eq 'Detach') {
-  if (-not $recoveryDir -or @($records | Where-Object { $_.status -eq 'complete' }).Count -eq 0) {
+if ($Action -in @('TryDetach', 'Detach')) {
+  $prepared = $records | Where-Object { $_.status -eq 'complete' } | Select-Object -Last 1
+  if (-not $prepared) {
     throw 'Cannot retire an old uninstaller without completed preservation.'
   }
-  # A failed legacy uninstaller is never given permission to delete unknown
-  # content. Prepare must have moved every other top-level entry out first.
+  $keepWorkspace = $prepared.workspaceInPlace -eq $true
+  if ($keepWorkspace -and $Action -ne 'TryDetach') { throw 'An in-place workspace cannot be used with the legacy uninstaller.' }
+  $workspaceFound = $false
+  $oldUninstaller = $null
   if (Test-EntryExists $extendedRoot) {
     foreach ($entry in [IO.Directory]::GetFileSystemEntries($extendedRoot)) {
+      if ($keepWorkspace -and -not $workspaceFound -and (Test-ProjectWorkspaceDirectory $entry)) {
+        $workspaceFound = $true
+        continue
+      }
       if ([IO.Path]::GetFileName($entry) -cne $uninstallerName) { throw 'Installation was repopulated after preservation; refusing old-uninstaller fallback.' }
       $attributes = [IO.File]::GetAttributes($entry)
       if (($attributes -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint)) -ne 0) { throw 'Old uninstaller is not a regular file.' }
@@ -617,10 +632,16 @@ if ($Action -eq 'Detach') {
       if (-not (Test-EntryExists $backup) -or (Get-RecoveryHash $entry) -ne (Get-RecoveryHash $backup)) {
         throw 'Old uninstaller changed after preservation.'
       }
-      [IO.File]::Delete($entry)
+      $oldUninstaller = $entry
     }
   }
+  if ($keepWorkspace -and -not $workspaceFound) { throw 'The preserved project workspace is no longer at its original path.' }
+  # Exit 10 is reserved for the verified legacy path. Any verification failure
+  # stops installation before an old uninstaller can see user files.
+  if ($Action -eq 'TryDetach' -and -not $keepWorkspace) { exit 10 }
+  if ($oldUninstaller) { [IO.File]::Delete($oldUninstaller) }
   Add-ManifestRecord $manifestPath ([ordered]@{ status = 'old-uninstaller-detached'; observedAtUtc = [DateTime]::UtcNow.ToString('o') })
+  if ($keepWorkspace) { Write-Output 'Project workspace retained in place; legacy uninstaller skipped.' }
   Write-Output 'Preserved installation is ready for complete-payload repair; old registration is retained until replacement.'
   exit 0
 }
@@ -880,6 +901,7 @@ if (-not (Test-EntryExists $uninstaller) -and -not $AllowMissingUninstaller) {
 $topLevel = [System.IO.Directory]::GetFileSystemEntries($extendedRoot)
 $toMove = New-Object 'System.Collections.Generic.List[string]'
 $uninstallerCount = 0
+$keepWorkspace = $false
 foreach ($entry in $topLevel) {
   $name = [System.IO.Path]::GetFileName($entry)
   if ([string]::Equals($name, $uninstallerName, [System.StringComparison]::Ordinal)) {
@@ -893,6 +915,11 @@ foreach ($entry in $topLevel) {
   }
   if ([string]::Equals($name, $uninstallerName, $pathComparison)) {
     throw 'Multiple case variants of the old uninstaller name were found.'
+  }
+  if ((Test-ProjectWorkspaceDirectory $entry) -and -not $planByOriginal.ContainsKey($entry.Substring(4))) {
+    if ($keepWorkspace) { throw 'Multiple case variants of the project workspace were found.' }
+    $keepWorkspace = $true
+    continue
   }
   $toMove.Add($entry)
 }
@@ -922,9 +949,8 @@ Write-AtomicText $stateFile $recoveryDir
 Save-RegistrationSnapshot
 
 try {
-  # The old uninstaller is the only file left in InstallDir. Keep a small
-  # complete copy so Rollback can restore it if the old uninstaller deletes its
-  # original before failing. Publish the copy atomically before any moves.
+  # Keep a complete copy of the old uninstaller for rollback. Publish the
+  # copy atomically before moving any payload or detaching the original.
   $uninstallerBackup = [System.IO.Path]::Combine((Get-ExtendedPath $recoveryDir), 'uninstaller-backup.exe')
   if (-not (Test-EntryExists $uninstaller)) {
     Add-ManifestRecord $manifestPath ([ordered]@{ status = 'uninstaller-missing-before-repair' })
@@ -988,7 +1014,7 @@ try {
     Add-ManifestRecord $manifestPath ([ordered]@{ status = 'moved'; original = $original; backup = [string]$plan.backup })
   }
 
-  Add-ManifestRecord $manifestPath ([ordered]@{ status = 'complete'; moved = $plans.Count })
+  Add-ManifestRecord $manifestPath ([ordered]@{ status = 'complete'; moved = $plans.Count; workspaceInPlace = $keepWorkspace })
 } catch {
   $failure = $_.Exception.Message
   $rollbackFailures = New-Object 'System.Collections.Generic.List[string]'
