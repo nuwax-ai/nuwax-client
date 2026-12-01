@@ -76,7 +76,7 @@ describe("readEngineLogTail（session-setup-ha）", () => {
     expect(tail!.lines.at(-1)).toBe("entry-0499");
   });
 
-  it("原样返回日志行（日志脱敏已停用）", () => {
+  it("逐行脱敏后才返回", () => {
     fs.mkdirSync(path.dirname(logPath()), { recursive: true });
     fs.writeFileSync(
       logPath(),
@@ -85,7 +85,7 @@ describe("readEngineLogTail（session-setup-ha）", () => {
 
     const tail = readEngineLogTail(isolated);
 
-    expect(tail!.lines[0]).toContain("sk-abcdef1234567890");
+    expect(tail!.lines[0]).not.toContain("sk-abcdef1234567890");
     expect(tail!.lines[0]).toContain("request");
   });
 

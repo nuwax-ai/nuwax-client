@@ -5,6 +5,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
+import { redactStringForLog } from "../../utils/logRedact";
 import { getOpencodeLogFile } from "./isolatedHomePaths";
 
 export interface OpencodePersistenceSnapshot {
@@ -107,7 +108,7 @@ export interface EngineLogTail {
   exists: boolean;
   /** 文件大于读取上限时只取末尾 */
   truncated: boolean;
-  /** 原始日志行（日志脱敏已停用：只有用户自己会看这份诊断） */
+  /** 已逐行脱敏 */
   lines: string[];
 }
 
@@ -157,7 +158,7 @@ export function readEngineLogTail(
       path: filePath,
       exists: true,
       truncated,
-      lines: lines.slice(-maxLines),
+      lines: lines.slice(-maxLines).map(redactStringForLog),
     };
   } catch {
     return { ...missing, exists: true, truncated };
