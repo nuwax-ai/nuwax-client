@@ -85,7 +85,7 @@ describe('screen snapshot readiness', () => {
       if (round > 1) return entries;
       if (invalid === 'missing') return [];
       return entries.map(entry => invalid === 'unmatched'
-        ? { ...entry, display_id: '' }
+        ? { ...entry, display_id: 'unmatched' }
         : { ...entry, thumbnail: { ...entry.thumbnail, isEmpty: () => true } });
     });
     const abort = new AbortController();
@@ -97,6 +97,68 @@ describe('screen snapshot readiness', () => {
     expect(mock.handlers.get(CH.init)!({ sender: owned.webContents, senderFrame: owned.webContents.mainFrame }))
       .toMatchObject({ image: { selection: { sourceId: 'screen:1', displayId: '1', sourceSize: { width: 2400, height: 1600 } } } });
     abort.abort(); expect(await pending).toBeNull();
+  });
+
+  it.each([1, 1.5, 2])('opens the Windows selector at scale %s for one frame without a display ID', async scaleFactor => {
+    const bounds = { x: 0, y: 0, width: 1280, height: 688 };
+    mock.displays[0] = { ...mock.display, id: 4186048530, bounds, size: bounds, scaleFactor };
+    const sources = screenResponses(entries => entries.map(entry => ({ ...entry, id: 'screen:0:0', display_id: '' })));
+    const abort = new AbortController();
+    const pending = windows.captureStill(abort.signal);
+    void pending.catch(() => undefined);
+    await vi.waitFor(() => expect(mock.windows).toHaveLength(1));
+    expect(sources).toHaveBeenCalledOnce();
+    const owned = mock.windows[0];
+    expect(owned.bounds).toEqual(bounds);
+    expect(mock.handlers.get(CH.init)!({ sender: owned.webContents, senderFrame: owned.webContents.mainFrame }))
+      .toMatchObject({ image: { selection: {
+        sourceId: 'screen:0:0', displayId: '4186048530', displayBounds: bounds,
+        sourceSize: { width: 1280 * scaleFactor, height: 688 * scaleFactor },
+      } } });
+    abort.abort();
+    expect(await pending).toBeNull();
+  });
+
+  it.each(['two displays', 'two sources', 'wrong dimensions', 'empty frame', 'macOS'])(
+    'rejects fallback with %s even if a source has no display ID',
+    async scenario => {
+      if (scenario === 'two displays') mock.displays.push({ ...mock.display, id: 2 });
+      if (scenario === 'macOS') {
+        windows.dispose();
+        windows = createCaptureWindows({ platform: 'darwin', portal: false, log: mock.log });
+      }
+      const sources = screenResponses(([entry]) => {
+        const unidentified = { ...entry, display_id: '' };
+        if (scenario === 'two sources') return [unidentified, { ...unidentified, id: 'screen:other' }];
+        if (scenario === 'wrong dimensions') {
+          return [{ ...unidentified, thumbnail: { ...entry.thumbnail, getSize: () => ({ width: 1200, height: 800 }) } }];
+        }
+        if (scenario === 'empty frame') {
+          return [{ ...unidentified, thumbnail: { ...entry.thumbnail, isEmpty: () => true } }];
+        }
+        return [unidentified];
+      });
+      await expect(windows.captureStill(new AbortController().signal)).rejects.toThrow('screen capture returned no matching display');
+      expect(sources).toHaveBeenCalledTimes(2);
+      expect(mock.windows).toHaveLength(0);
+    },
+  );
+
+  it('retries with the new Windows display if its geometry changes during the first acquisition', async () => {
+    const sources = screenResponses(entries => {
+      if (mock.displays[0].scaleFactor === 2) mock.displays[0] = { ...mock.displays[0], scaleFactor: 1.5 };
+      return entries.map(entry => ({ ...entry, display_id: '' }));
+    });
+    const abort = new AbortController();
+    const pending = windows.captureStill(abort.signal);
+    void pending.catch(() => undefined);
+    await vi.waitFor(() => expect(mock.windows).toHaveLength(1));
+    expect(sources).toHaveBeenCalledTimes(2);
+    const owned = mock.windows[0];
+    expect(mock.handlers.get(CH.init)!({ sender: owned.webContents, senderFrame: owned.webContents.mainFrame }))
+      .toMatchObject({ image: { selection: { sourceSize: { width: 1800, height: 1200 } } } });
+    abort.abort();
+    expect(await pending).toBeNull();
   });
 
   it('refreshes the display list and every mixed-DPI frame before opening recording selectors', async () => {

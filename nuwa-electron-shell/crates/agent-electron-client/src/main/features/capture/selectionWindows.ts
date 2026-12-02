@@ -68,6 +68,18 @@ interface ManagedWindow {
   shown?: boolean;
 }
 
+function sameDisplayGeometry(before: Electron.Display, after: Electron.Display): boolean {
+  return before.id === after.id
+    && before.scaleFactor === after.scaleFactor
+    && before.rotation === after.rotation
+    && before.size.width === after.size.width
+    && before.size.height === after.size.height
+    && before.bounds.x === after.bounds.x
+    && before.bounds.y === after.bounds.y
+    && before.bounds.width === after.bounds.width
+    && before.bounds.height === after.bounds.height;
+}
+
 /** One factory owns its IPC handlers and all windows; dispose is safe during any stage. */
 export function createCaptureWindows(options: CaptureWindowOptions = {}): CaptureWindows {
   const platform = options.platform ?? process.platform;
@@ -291,7 +303,6 @@ export function createCaptureWindows(options: CaptureWindowOptions = {}): Captur
     if (signal.aborted || disposed) return null;
     if (pending) throw new Error('a capture selector is already open');
     const initialAction = mode === 'still' ? 'screenshot' : action === 'screenshot' ? 'mp4' : action;
-    const preferredDisplayId = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id;
     const sizeFor = (display: Electron.Display) => ({ width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) });
     const freezeDesktop = async () => {
       const displays = screen.getAllDisplays();
@@ -306,7 +317,21 @@ export function createCaptureWindows(options: CaptureWindowOptions = {}): Captur
       const sourcesBySize = new Map(sourceGroups);
       return displays.map(display => {
         const requested = sizeFor(display);
-        return { display, source: sourcesBySize.get(`${requested.width}x${requested.height}`)?.find(entry => entry.display_id === String(display.id)) };
+        const sources = sourcesBySize.get(`${requested.width}x${requested.height}`) ?? [];
+        let source = sources.find(entry => entry.display_id === String(display.id));
+        // Windows can return a usable screen thumbnail with no display ID, e.g. over RDP.
+        // Associate it with the display only when both enumerations identify a single candidate.
+        if (!source && platform === 'win32' && displays.length === 1 && sources.length === 1) {
+          const [candidate] = sources;
+          if (candidate.display_id === '' && !candidate.thumbnail.isEmpty()) {
+            const size = candidate.thumbnail.getSize();
+            if (size.width === requested.width && size.height === requested.height) {
+              const current = screen.getAllDisplays();
+              if (current.length === 1 && sameDisplayGeometry(display, current[0])) source = candidate;
+            }
+          }
+        }
+        return { display, source, sources, requested };
       });
     };
     let snapshots = await freezeDesktop();
@@ -320,10 +345,23 @@ export function createCaptureWindows(options: CaptureWindowOptions = {}): Captur
       snapshots = await freezeDesktop();
       if (signal.aborted || disposed) return null;
     }
-    const frozen = snapshots.map(({ display, source }) => {
-      if (!source || source.thumbnail.isEmpty()) throw new Error('screen capture returned no matching display');
+    const frozen = snapshots.map(({ display, source, sources, requested }) => {
+      if (!source || source.thumbnail.isEmpty()) {
+        if (platform === 'win32') {
+          (options.log ?? console).error('[Capture] Windows screen snapshot unavailable', {
+            displays: snapshots.length,
+            sources: sources.length,
+            sourcesWithoutDisplayId: sources.filter(entry => entry.display_id === '').length,
+            emptyMatchedThumbnail: source !== undefined,
+            requested,
+            scaleFactor: display.scaleFactor,
+          });
+        }
+        throw new Error('screen capture returned no matching display');
+      }
       return { display, source, size: source.thumbnail.getSize() };
     });
+    const preferredDisplayId = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id;
     // Read the stacking order right after the freeze, before any overlay exists to appear in it.
     let desktopWindows: NativeWindowInfo[] | null = null;
     try { desktopWindows = listWindows(); } catch (error) { (options.log ?? console).error('[Capture] window detection failed', error); }
