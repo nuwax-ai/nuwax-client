@@ -95,6 +95,10 @@ FunctionEnd
   ${if} ${Errors}
     StrCpy $R0 2
     StrCpy $R1 "Cannot extract the installer runtime check into the temporary directory."
+    StrLen $R2 "$PLUGINSDIR\installer-runtime.ps1"
+    ${if} $R2 >= 260
+      StrCpy $R1 "临时目录中的安装文件路径为 $R2 个字符。请将 TEMP 和 TMP 指向较短的可写目录，再重新运行安装程序。"
+    ${endif}
   ${else}
     nsExec::ExecToStack /TIMEOUT=30000 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\installer-runtime.ps1"`
     Pop $R0

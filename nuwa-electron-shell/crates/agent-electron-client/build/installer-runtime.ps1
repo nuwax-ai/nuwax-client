@@ -22,7 +22,8 @@ namespace Nuwax {
   if (-not [Nuwax.InstallerRuntimeProbe]::GetDiskFreeSpaceEx($temp, [ref]$available, [ref]$total, [ref]$free)) {
     throw ('Cannot inspect temporary volume. Win32=' + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
   }
-  $probe = Join-Path $temp ('Nuwax-installer-probe-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+  # Leave room for the probe even at the legacy Windows directory-length limit.
+  $probe = Join-Path $temp ('nw' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
   $stream = $null
   try {
     $stream = [IO.File]::Open($probe, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
