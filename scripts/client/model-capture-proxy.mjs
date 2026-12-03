@@ -33,8 +33,14 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_ROOT = path.resolve(HERE, '../..');
 
-/** 请求/响应体各保留多少字节；超出部分只记录总长。 */
-const BODY_LIMIT = Number(process.env.MODEL_CAPTURE_BODY_LIMIT || 64 * 1024);
+/**
+ * 请求/响应体各保留多少字节；超出部分只记录总长。
+ *
+ * 默认 1 MB：64 KB 装不下一次完整的流式响应（8192 输出 tokens ≈ 80 KB+），
+ * 而 `finish_reason` 在 SSE 的最后一个 chunk 里，被截掉后就无法判断这次是
+ * `stop` 还是 `length`——排查输出上限问题时正好丢掉最关键的证据。
+ */
+const BODY_LIMIT = Number(process.env.MODEL_CAPTURE_BODY_LIMIT || 1024 * 1024);
 /** 打码的请求/响应头（大小写不敏感）。 */
 const SECRET_HEADERS = new Set([
   'authorization',
