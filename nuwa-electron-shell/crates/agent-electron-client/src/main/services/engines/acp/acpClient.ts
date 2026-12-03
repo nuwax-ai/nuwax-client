@@ -952,6 +952,11 @@ export async function createAcpConnection(
     apiKey: config.env?.OPENAI_API_KEY,
   };
 
+  // Fork (2026-12-03) 诊断：平台 agent_config.env 里到底有没有输出上限。
+  // 与下面 Spawning 日志里的最终值对照，可区分"平台没下发" / "客户端转换丢了"。
+  const incomingMaxOutputTokens =
+    config.env?.NUWAX_MAX_OUTPUT_TOKENS ?? config.env?.CODEX_MAX_OUTPUT_TOKENS;
+
   if (config.env) Object.assign(env, config.env);
 
   // nuwaxcode runs on opencode and prefers OPENCODE_MODEL.
@@ -1263,6 +1268,12 @@ export async function createAcpConnection(
     NUWAX_PROVIDER_ID: env.NUWAX_PROVIDER_ID || "(not set)",
     NUWAX_WIRE_API: env.NUWAX_WIRE_API || "(not set)",
     NUWAX_MODEL_CONTEXT_WINDOW: env.NUWAX_MODEL_CONTEXT_WINDOW || "(not set)",
+    // Fork (2026-12-03) 诊断：输出上限的两段证据——
+    // NVMAX_INCOMING 是平台 agent_config.env 的原值，
+    // NUWAX_MAX_OUTPUT_TOKENS 是最终交给适配器的值。
+    // 前者有值而后者 "(not set)" 就说明客户端转换丢了它。
+    NUWAX_MAX_OUTPUT_TOKENS: env.NUWAX_MAX_OUTPUT_TOKENS || "(not set)",
+    NVMAX_INCOMING: incomingMaxOutputTokens || "(not set)",
     CODEX_LOG_DIR: env.CODEX_LOG_DIR || "(not set)",
     CODEX_HOME: env.CODEX_HOME || "(not set)",
     CODEX_SQLITE_HOME: env.CODEX_SQLITE_HOME || "(not set)",
