@@ -1377,7 +1377,12 @@ async function ensureCuaOnBootUnlocked(epoch: number): Promise<void> {
   sweepCuaScreenshots();
   initializeScopePreference();
   if (explicitDisabled || !readEnabled()) {
-    await syncCuaMcpConfig(true);
+    // 用户关闭了 CUA：连 MCP 条目一起移除。此前这里传 true，会保留 41 个工具的
+    // schema（实测约 195 KB）却让 gateway 保持 disabled —— 模型既无法执行，又要为
+    // 这些不可用的工具付出上下文窗口（64k 窗口下占 80%，首轮请求就会超限）。
+    // 权限缺失的路径（下方 catch 的 waitingPermission）仍保留条目：那是用户想用
+    // 而缺授权，需要模型引导开启。
+    await syncCuaMcpConfig(false);
     appliedConfigRevision = desiredConfigRevision();
     publishService("disabled");
     return;

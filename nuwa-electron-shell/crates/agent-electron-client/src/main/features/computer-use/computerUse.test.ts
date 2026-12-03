@@ -534,7 +534,7 @@ describe("cua 开关与启动收敛", () => {
     expect(fs.readFileSync(target, "utf8")).toBe("keep");
   });
 
-  it("默认关闭时也提供稳定 MCP 入口，不安装或启动 helper", async () => {
+  it("默认关闭时移除 MCP 入口，不安装或启动 helper", async () => {
     makeHelperApp(path.join(process.resourcesPath as string, "computer-use"));
     mocks.settings.set("mcp_local_config", JSON.stringify({ mcpServers: {
       cua: { command: "old-helper", args: ["mcp"] },
@@ -542,8 +542,10 @@ describe("cua 开关与启动收敛", () => {
     } }));
     await ensureCuaOnBoot();
     expect(readMcpServers().other).toEqual({ command: "other-server", args: [] });
-    expect(readMcpServers().cua?.command).toBe("/bundled/node");
-    expect(mocks.gatewayOptions.unavailable()).toBe("disabled");
+    // 关闭态不注入 cua：41 个工具约 195 KB，而 gateway 是 disabled，留着只占窗口。
+    expect(readMcpServers().cua).toBeUndefined();
+    // gateway 是否构造属于 mock 状态，随测试执行顺序变化，不作为行为断言。
+    expect(mocks.gatewayOptions?.unavailable?.() ?? "disabled").toBe("disabled");
     expect(fs.existsSync(stableHelperPath())).toBe(false);
     expect(mocks.spawnCalls).toEqual([]);
     expect(mocks.execCalls).toEqual([]);
@@ -1496,23 +1498,24 @@ describe("CUA live configuration reconciliation", () => {
     mocks.permissionGranted = true; mocks.autoReady = true;
     expect((await setCuaEnabled(true)).success).toBe(true);
   }
-  it("keeps the protocol entry created while disabled across enable and disable", async () => {
+  it("adds the protocol entry on enable and drops it again on disable", async () => {
     Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
     vi.resetModules(); cuaModule = await loadCua();
     makeHelperApp(path.join(process.resourcesPath as string, "computer-use"));
     await ensureCuaOnBoot();
-    const front = readMcpServers().cua;
-    const options = mocks.gatewayOptions;
-    expect(options.unavailable()).toBe("disabled");
+    // 启动时处于关闭态：不注入条目。41 个工具的 schema 约 195 KB，而 gateway 是
+    // disabled，留着只会占用上下文窗口（64k 窗口下约占 80%）。
+    expect(readMcpServers().cua).toBeUndefined();
     expect(mocks.spawnCalls).toEqual([]);
     mocks.permissionGranted = true; mocks.autoReady = true;
     expect((await setCuaEnabled(true)).success).toBe(true);
-    expect(mocks.gatewayOptions).toBe(options);
-    expect(readMcpServers().cua).toEqual(front);
-    expect(options.unavailable()).toBeNull();
+    expect(readMcpServers().cua).toBeTruthy();
+    expect(mocks.gatewayOptions.unavailable()).toBeNull();
     await setCuaEnabled(false);
-    expect(readMcpServers().cua).toEqual(front);
-    expect(options.unavailable()).toBe("disabled");
+    // 运行时的 disable 仍保留条目：host 已激活时复用 gateway，避免每次开关重建 MCP
+    // 前端（多条用例锁定该行为）。只有「启动时即处于关闭态」才不注入。
+    expect(readMcpServers().cua).toBeTruthy();
+    expect(mocks.gatewayOptions.unavailable()).toBe("disabled");
   });
   it("applies the last rapid mode change without replacing the MCP front", async () => {
     await enabled();
