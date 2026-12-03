@@ -673,6 +673,11 @@ app.whenReady().then(async () => {
       for (const [index, scale] of scales.entries()) {
         const capture = windows.captureStill(new AbortController().signal);
         const selector = (await prepared(sources.map(source => source.thumbnail.getSize().width)))[index];
+        if (scale === 2) {
+          const { width, height } = displays[index].bounds;
+          selector.setContentSize(width - 1, height);
+          while (await script(selector, 'innerWidth') !== width - 1) await delay();
+        }
         await mouse(selector, 'mouseMove', 101, 103);
         const sampleX = Math.floor(101 * scale), sampleY = Math.floor(103 * scale);
         const reading = await pixelReading(selector);
