@@ -9,40 +9,73 @@ $root = Join-Path ([IO.Path]::GetTempPath()) ('nuwax-runtime-test-' + [Guid]::Ne
 try {
   # NSIS's native plugin must not be resolved as the C# framework reference.
   [IO.File]::WriteAllText((Join-Path $root 'System.dll'), 'Synthetic native-plugin name collision; never loaded.')
+  $longTemp = Join-Path $root ('x' * (210 - $root.Length - 1))
+  [IO.Directory]::CreateDirectory($longTemp) | Out-Null
+  $scenarios = @(
+    @{ name = 'normal'; temp = $root; constrained = $false; legacyPaths = $false },
+    @{ name = 'constrained'; temp = $root; constrained = $true; legacyPaths = $false },
+    @{ name = 'long-temp'; temp = $longTemp; constrained = $false; legacyPaths = $true }
+  )
   foreach ($hostDirectory in @('SysWOW64', 'System32')) {
     $hostExe = Join-Path $env:SystemRoot ($hostDirectory + '\WindowsPowerShell\v1.0\powershell.exe')
     if (-not [IO.File]::Exists($hostExe)) { continue }
-    foreach ($constrained in @($false, $true)) {
+    foreach ($scenario in $scenarios) {
       $start = [Diagnostics.ProcessStartInfo]::new()
       $start.FileName = $hostExe
-      $escaped = $source.Replace("'", "''")
-      # A separate script can run with its own trusted language mode. Exercise
-      # the capability body in the constrained scope instead of assuming that
-      # invoking a file inherits a manually changed caller mode.
-      $command = if ($constrained) { '$ExecutionContext.SessionState.LanguageMode = "ConstrainedLanguage"; ' + [IO.File]::ReadAllText($source) } else { "& '" + $escaped + "'" }
-      $start.Arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+      # Run normal probes with the same arguments as the NSIS installer.
+      $start.Arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $source + '"'
+      if ($scenario.constrained) {
+        # Only inline the body for this deliberately constrained language scope.
+        $command = '$ExecutionContext.SessionState.LanguageMode = "ConstrainedLanguage"; ' + [IO.File]::ReadAllText($source)
+        $start.Arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+      }
       $start.UseShellExecute = $false
       $start.CreateNoWindow = $true
       $start.RedirectStandardOutput = $true
       $start.RedirectStandardError = $true
       $start.WorkingDirectory = $root
-      $start.EnvironmentVariables['TEMP'] = $root
-      $start.EnvironmentVariables['TMP'] = $root
-      $process = [Diagnostics.Process]::Start($start)
+      $start.EnvironmentVariables['TEMP'] = $scenario.temp
+      $start.EnvironmentVariables['TMP'] = $scenario.temp
+      $watcher = $null
+      $process = $null
       try {
+        if ($scenario.legacyPaths) {
+          # The CI runner may allow long paths. Observe the actual names so a
+          # successful write beyond MAX_PATH still fails this regression test.
+          $watcher = [IO.FileSystemWatcher]::new($longTemp)
+          $watchId = 'NuwaxRuntimeTemp-' + [Guid]::NewGuid().ToString('N')
+          Register-ObjectEvent $watcher Created -SourceIdentifier $watchId
+          $watcher.EnableRaisingEvents = $true
+        }
+        $process = [Diagnostics.Process]::Start($start)
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit(45000)) { $process.Kill(); throw 'Runtime probe timed out.' }
         $output = $stdout.Result.Trim()
         $detail = $stderr.Result.Trim()
-        if ($constrained) {
+        if ($scenario.constrained) {
           if ($process.ExitCode -eq 0 -or $output -eq 'NUWAX_INSTALL_RUNTIME_OK') { throw 'Constrained runtime was incorrectly accepted.' }
         } elseif ($process.ExitCode -ne 0 -or $output -ne 'NUWAX_INSTALL_RUNTIME_OK') {
-          throw ('Normal runtime failed: ' + $detail)
+          throw ('Runtime failed for ' + $hostDirectory + '/' + $scenario.name + ' exit=' + $process.ExitCode + ' stdout=' + $output + ' stderr=' + $detail)
         }
-        if (@([IO.Directory]::GetFiles($root, 'Nuwax-installer-probe-*')).Count -ne 0) { throw 'Runtime probe leaked temporary files.' }
-        Write-Output ('PASS host=' + $hostDirectory + ' constrained=' + $constrained)
-      } finally { $process.Dispose() }
+        if ($watcher) {
+          $events = @(Get-Event -SourceIdentifier $watchId -ErrorAction SilentlyContinue)
+          if ($events.Count -eq 0) { throw 'No temporary file creations observed.' }
+          foreach ($event in $events) {
+            if ($event.SourceEventArgs.FullPath.Length -ge 260) { throw 'Runtime probe exceeds legacy MAX_PATH.' }
+          }
+        }
+        $leftovers = @([IO.Directory]::GetFiles($scenario.temp) | Where-Object { [IO.Path]::GetFileName($_) -ne 'System.dll' })
+        if ($leftovers.Count -ne 0) { throw 'Runtime probe leaked temporary files.' }
+        Write-Output ('PASS host=' + $hostDirectory + ' scenario=' + $scenario.name)
+      } finally {
+        if ($process) { $process.Dispose() }
+        if ($watcher) {
+          Unregister-Event -SourceIdentifier $watchId
+          Remove-Event -SourceIdentifier $watchId -ErrorAction SilentlyContinue
+          $watcher.Dispose()
+        }
+      }
     }
   }
 } finally {

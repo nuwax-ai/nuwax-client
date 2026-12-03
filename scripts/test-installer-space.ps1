@@ -45,6 +45,26 @@ try {
   & $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $SpaceScript -InstallDir (Join-Path $root 'app') -TempPath $root -CachePath (Join-Path $root 'cache\installer.exe') -InstallerPath $exe -UnpackedSizeKB 1 -ReportPath $report | Out-Host
   Check ($LASTEXITCODE -eq 0 -and [IO.File]::ReadAllText($report).Contains('GiB')) 'Real helper entry should pass a tiny payload.'
   $cases.Add('native-entry-success')
+  # NSIS creates its own directory below TEMP before invoking this helper.
+  $longTemp = Join-Path $root ('t' * (210 - $root.Length - 1))
+  $pluginDir = Join-Path $longTemp 'nsw1234.tmp'
+  [IO.Directory]::CreateDirectory($pluginDir) | Out-Null
+  $watcher = [IO.FileSystemWatcher]::new($pluginDir)
+  $eventId = 'space-probe-' + [Guid]::NewGuid().ToString('N')
+  try {
+    Register-ObjectEvent $watcher Created -SourceIdentifier $eventId | Out-Null
+    $watcher.EnableRaisingEvents = $true
+    Assert-InstallWriteAccess $pluginDir 'temporary directory'
+    $event = Wait-Event -SourceIdentifier $eventId -Timeout 5
+    Check ($null -ne $event -and $event.SourceEventArgs.FullPath.Length -lt 260) 'Space probe must fit legacy MAX_PATH under the NSIS temporary directory.'
+    Check ([IO.Directory]::GetFileSystemEntries($pluginDir).Length -eq 0) 'Space probe must be removed after use.'
+    $cases.Add('native-long-plugin-directory')
+  } finally {
+    Unregister-Event -SourceIdentifier $eventId
+    Remove-Event -SourceIdentifier $eventId -ErrorAction SilentlyContinue
+    $watcher.Dispose()
+  }
+
   & $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $SpaceScript -InstallDir (Join-Path $root 'app') -TempPath $root -CachePath (Join-Path $root 'cache\installer.exe') -InstallerPath $exe -UnpackedSizeKB 900000000000 -ReportPath $report | Out-Host
   Check ($LASTEXITCODE -eq 112 -and [IO.File]::ReadAllText($report).Contains('GiB')) 'Real helper must reject insufficient space.'
   Check (-not [IO.Directory]::Exists((Join-Path $root 'app'))) 'Failure must not create installed payload.'
@@ -57,7 +77,6 @@ try {
   $custom=Join-Path $root ('custom ' + [char]0x6d4b + [char]0x8bd5 + '\app')
   Assert-InstallWriteAccess $custom 'fixture'
   Check (-not [IO.Directory]::Exists([IO.Path]::GetDirectoryName($custom))) 'Write probe created the installation directory.'
-  Check (@(Get-ChildItem $root -Filter 'nuwax-write-probe-*').Count -eq 0) 'Write probe was retained.'
   $cases.Add('native-write-probe-unicode-cleanup')
   $outside=Join-Path $root 'outside';[IO.Directory]::CreateDirectory($outside)|Out-Null
   $sentinel=Join-Path $outside 'sentinel.txt';[IO.File]::WriteAllText($sentinel,'keep')

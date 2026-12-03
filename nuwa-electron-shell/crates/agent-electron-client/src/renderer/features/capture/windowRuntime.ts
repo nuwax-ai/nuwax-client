@@ -761,6 +761,14 @@ export async function mountCaptureWindow(
   function layoutImage() {
     const screenSource = frame.selection.sourceKind === 'screen' && !previewPresentation;
     viewport.classList.toggle('fitted', !screenSource);
+    const display = screenSource && frame.selection.displayBounds;
+    if (display) {
+      // A Windows RDP overlay may be one DIP narrower than its display.
+      // Keep frozen desktop pixels aligned with the physical pointer.
+      viewport.style.width = `${display.width}px`; viewport.style.height = `${display.height}px`;
+      viewport.style.left = '0px'; viewport.style.top = '0px';
+      return;
+    }
     const ratio = frame.width / frame.height;
     const marginX = desktopSourcePreview ? 0 : 80, marginY = desktopSourcePreview ? 0 : 160;
     const viewWidth = screenSource ? innerWidth : Math.max(1, Math.min(innerWidth - marginX, (innerHeight - marginY) * ratio));

@@ -148,7 +148,7 @@ function Assert-InstallWriteAccess([string]$Path, [string]$Role) {
     # Exercise actual creation and writing under the installer token. The
     # random CreateNew file is removed by the OS even when a write fails.
     # Never create the chosen installation directory or touch existing files.
-    $probe=Join-Path $parent ('nuwax-write-probe-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    $probe=Join-Path $parent ([IO.Path]::GetRandomFileName())
     $stream=[IO.FileStream]::new($probe,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None,4096,[IO.FileOptions]::DeleteOnClose)
     $stream.WriteByte(0); $stream.Flush()
   } catch { throw ($Role + ': ' + $Path + "`r`n" + $_.Exception.Message) }
