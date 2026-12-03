@@ -1,6 +1,6 @@
 {
   "name": "@nuwax-ai/nuwaclaw",
-  "version": "1.0.0",
+  "version": "3.3.0",
   "description": "女娲 Nuwax",
   "main": "dist/main/main.js",
   "author": "Nuwax Team",
