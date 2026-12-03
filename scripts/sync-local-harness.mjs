@@ -28,7 +28,7 @@
  *   FORK_REPO       fork 仓库路径(默认 /Volumes/zhitai/git_workspace/fork-nuwax-codex)
  *   HARNESS_PROFILE cargo profile:release|dev(默认 release)
  *   HARNESS_VERSION 可选,打点到二进制的版本号(默认不打点,显示 0.0.0)
- *   HARNESS_BUILD_JOBS 构建并发(默认 4;与 AGENTS.md 的限量并发约定一致)
+ *   HARNESS_BUILD_JOBS 构建并发(默认不限,遵循 AGENTS.md「编译不限并发」)
  *   CARGO_TARGET_DIR 若设置,构建与换入都使用它(不会再去读默认 target 目录)
  */
 import crypto from "node:crypto";
@@ -57,7 +57,9 @@ const CARGO_TARGET_ROOT = process.env.CARGO_TARGET_DIR
   ? path.resolve(path.join(FORK_REPO, "codex-rs"), process.env.CARGO_TARGET_DIR)
   : path.join(FORK_REPO, "codex-rs", "target");
 // 限量并发：两个 cargo 或按核数起 rustc 会把机器内存吃满（2026-11-12 事故）。
-const BUILD_JOBS = process.env.HARNESS_BUILD_JOBS || "4";
+// 默认不限并发：AGENTS.md 明确要求"编译不限并发"，限成 4 会把编译时间拉长
+// 两三倍（18 核机器上尤为明显）。需要限流时用 HARNESS_BUILD_JOBS 显式指定。
+const BUILD_JOBS = process.env.HARNESS_BUILD_JOBS || null;
 const BACKUP_SUFFIX = ".released-orig";
 
 function fail(msg) {
@@ -281,9 +283,10 @@ async function main() {
       cwd: path.join(FORK_REPO, "codex-rs"),
       env: {...process.env, ...v8env, CARGO_TARGET_DIR: CARGO_TARGET_ROOT},
     };
-    run("cargo", ["build", ...profileArgs, "-j", BUILD_JOBS, "--manifest-path", manifest,
+    const jobArgs = BUILD_JOBS ? ["-j", BUILD_JOBS] : [];
+    run("cargo", ["build", ...profileArgs, ...jobArgs, "--manifest-path", manifest,
       "-p", "codex-cli", "--bin", "codex"], buildEnv);
-    run("cargo", ["build", ...profileArgs, "-j", BUILD_JOBS, "--manifest-path", manifest,
+    run("cargo", ["build", ...profileArgs, ...jobArgs, "--manifest-path", manifest,
       "-p", "codex-code-mode-host"], buildEnv);
   } finally {
     if (unstamp) unstamp();
