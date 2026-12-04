@@ -68,4 +68,59 @@ FunctionEnd
   ${endif}
   Pop $0
 !macroend
+
+Function nuwaxGetWindowsDisplayName
+  Push $R0
+  System::Call 'kernel32::GetUserDefaultUILanguage() i .R0'
+  IntOp $R0 $R0 & 0xffff
+  !insertmacro nuwaxWindowsNameForLanguage $R0 $1
+  Pop $R0
+FunctionEnd
+
+!macro nuwaxLocalizeShortcuts SCOPE
+  InitPluginsDir
+  ; The existing repair callback already extracts this script for the same user.
+  nsExec::ExecToStack /TIMEOUT=10000 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\repair-shortcuts.ps1" -Action Localize -Scope ${SCOPE} -AppExe "$INSTDIR\${PRODUCT_FILENAME}.exe" -AppId "${APP_ID}" -LocalizedName "$1" -KnownNames "${NUWAX_NAME_EN},${NUWAX_NAME_HANS},${NUWAX_NAME_HANT},女娲Nuwax"`
+  Pop $R0
+  Pop $R1
+  ${if} $R0 != 0
+    !insertmacro nuwaxLogRecoveryFailure ShortcutDisplayName
+  ${endif}
+  ClearErrors
+!macroend
+
+Function nuwaxLocalizeUserShortcuts
+  !insertmacro nuwaxLocalizeShortcuts CurrentUser
+FunctionEnd
+
+!macro nuwaxLocalizeWindowsEntries
+  Push $1
+  StrCpy $1 ""
+  ${if} ${UAC_IsInnerInstance}
+    !insertmacro UAC_AsUser_Call Function nuwaxGetWindowsDisplayName ${UAC_SYNCREGISTERS}
+  ${else}
+    Call nuwaxGetWindowsDisplayName
+  ${endif}
+  ${if} $1 != ""
+    ; The vendor has already registered this installation in the selected scope.
+    ; Keep its executable, uninstall command and shortcut bookkeeping intact.
+    ClearErrors
+    WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" DisplayName "$1"
+    ${if} ${Errors}
+      StrCpy $R0 1
+      StrCpy $R1 "Could not update the installed application display name."
+      !insertmacro nuwaxLogRecoveryFailure ApplicationDisplayName
+    ${endif}
+    ${if} $installMode == "all"
+      !insertmacro nuwaxLocalizeShortcuts AllUsers
+    ${endif}
+    ${if} ${UAC_IsInnerInstance}
+      !insertmacro UAC_AsUser_Call Function nuwaxLocalizeUserShortcuts ${UAC_SYNCREGISTERS}|${UAC_SYNCINSTDIR}
+    ${else}
+      Call nuwaxLocalizeUserShortcuts
+    ${endif}
+  ${endif}
+  Pop $1
+  ClearErrors
+!macroend
 !endif

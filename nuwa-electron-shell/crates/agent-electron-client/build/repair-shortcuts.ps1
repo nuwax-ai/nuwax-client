@@ -1,10 +1,12 @@
 param(
-  [ValidateSet('Capture', 'Repair', 'Remove')][string]$Action,
+  [ValidateSet('Capture', 'Repair', 'Remove', 'Localize')][string]$Action,
   [ValidateSet('CurrentUser', 'AllUsers')][string]$Scope,
   [string]$StatePath,
   [string]$AppExe,
   [string]$AppId = 'com.nuwax-ai.nuwax',
-  [string]$ProtectedAppExe = ''
+  [string]$ProtectedAppExe = '',
+  [string]$LocalizedName,
+  [string]$KnownNames
 )
 
 $ErrorActionPreference = 'Stop'
@@ -65,6 +67,58 @@ function Get-NuwaxShortcutId($Shell, [string]$Path) {
   $item = $folder.ParseName([IO.Path]::GetFileName($Path))
   if ($null -eq $item) { return '' }
   return [string]$item.ExtendedProperty('System.AppUserModel.ID')
+}
+
+function Invoke-NuwaxShortcutLocalization {
+  param([string]$AppExe, [string]$AppId, [string[]]$Directories, [string]$Name, [string[]]$Aliases)
+  $AppExe = [IO.Path]::GetFullPath($AppExe)
+  if ([IO.Path]::GetFileName($AppExe) -ine 'Nuwax.exe' -or -not [IO.File]::Exists($AppExe)) {
+    throw 'Installed Nuwax executable is missing.'
+  }
+  if ($Name -cnotin $Aliases) { throw 'Unknown localized shortcut name.' }
+  foreach ($alias in $Aliases) {
+    if (-not $alias -or $alias -match '[. ]$' -or $alias.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) {
+      throw 'Invalid shortcut name.'
+    }
+  }
+  $wsh = New-Object -ComObject WScript.Shell
+  $shell = New-Object -ComObject Shell.Application
+  $changed = 0
+  $failed = 0
+  foreach ($directory in $Directories) {
+    if (-not $directory -or -not [IO.Directory]::Exists($directory)) { continue }
+    $root = @([pscustomobject]@{ Path = $directory; Recurse = $false })
+    $destination = Join-Path $directory ($Name + '.lnk')
+    foreach ($alias in $Aliases) {
+      if ($alias -ieq $Name) { continue }
+      $source = Join-Path $directory ($alias + '.lnk')
+      try {
+        if (-not (Test-NuwaxShortcutPath $source $root) -or -not [IO.File]::Exists($source)) { continue }
+        if ((Get-NuwaxShortcutId $shell $source) -cne $AppId) { continue }
+        $link = $wsh.CreateShortcut($source)
+        if ($link.TargetPath -ine $AppExe) { continue }
+        if (-not (Test-NuwaxShortcutPath $destination $root)) { throw 'Unsafe shortcut destination.' }
+        if ([IO.File]::Exists($destination)) {
+          # A previous install can already have created this locale's alias.
+          # Preserve shortcuts with a different owner or launch behavior.
+          if ((Get-NuwaxShortcutId $shell $destination) -cne $AppId) { throw 'Shortcut name is already in use.' }
+          $existing = $wsh.CreateShortcut($destination)
+          if ($existing.TargetPath -ine $AppExe -or $existing.Arguments -cne $link.Arguments -or
+              $existing.Hotkey -ine $link.Hotkey -or $existing.WindowStyle -ne $link.WindowStyle) {
+            throw 'Shortcut name is already in use.'
+          }
+          [IO.File]::Delete($source)
+        } else {
+          [IO.File]::Move($source, $destination)
+        }
+        $changed++
+      } catch {
+        $failed++
+        Write-Warning ('Shortcut localization failed for "' + $source + '": ' + $_.Exception.Message)
+      }
+    }
+  }
+  return [pscustomobject]@{ Action = 'Localize'; Changed = $changed; Failed = $failed }
 }
 
 function Invoke-NuwaxShortcutRepair {
@@ -190,6 +244,16 @@ function Invoke-NuwaxShortcutRepair {
 
 if ($MyInvocation.InvocationName -ne '.') {
   try {
+    if ($Action -eq 'Localize') {
+      if (-not $Scope -or -not $AppId -or -not $KnownNames) { throw 'Missing shortcut localization arguments.' }
+      # The first two roots are Start menu and Desktop. Taskbar pins are left
+      # at their existing paths because Windows tracks those links by path.
+      $directories = @(Get-NuwaxShortcutRoots $Scope | Select-Object -First 2 -ExpandProperty Path)
+      $result = Invoke-NuwaxShortcutLocalization $AppExe $AppId $directories $LocalizedName ($KnownNames -split ',')
+      $result | ConvertTo-Json -Compress
+      if ($result.Failed) { exit 1 }
+      exit 0
+    }
     if (-not $Action -or -not $Scope -or -not $StatePath -or -not $AppId) { throw 'Missing shortcut repair arguments.' }
     $result = Invoke-NuwaxShortcutRepair $Action $StatePath $AppExe $AppId @(Get-NuwaxShortcutRoots $Scope) $ProtectedAppExe
     if ($Action -eq 'Remove') {
