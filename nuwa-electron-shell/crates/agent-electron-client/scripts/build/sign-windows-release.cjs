@@ -201,10 +201,16 @@ async function main(args = process.argv.slice(2)) {
   report.inputSha256 = bundle.sha256;
   const reportFile = path.join(signed, signing.REPORT_NAME); fs.writeFileSync(reportFile, JSON.stringify(report, null, 2) + '\n');
   if (!args.includes('--skip-upload')) {
-    execute(gh, ['release', 'upload', tag, installer, reportFile, '--clobber', '--repo', repo]);
-    // Keep CI inputs until both verified outputs are uploaded successfully.
-    const assets = JSON.parse(execute(gh, ['release', 'view', tag, '--json', 'assets', '--repo', repo], { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' })).assets;
-    assert(assets.some(asset => asset.name === path.basename(installer)) && assets.some(asset => asset.name === signing.REPORT_NAME), 'Signed package or verification report missing after upload');
+    const releaseAssets = () => JSON.parse(execute(gh,
+      ['release', 'view', tag, '--json', 'assets', '--repo', repo],
+      { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' })).assets;
+    const outputs = [{ file: installer, sha256: report.installerSha256 }, { file: reportFile, sha256: signing.hashFile(reportFile) }];
+    const matches = (asset, { file, sha256 }) => asset.name === path.basename(file) && asset.digest === `sha256:${sha256}`;
+    const before = releaseAssets();
+    const pending = outputs.filter(output => !before.some(asset => matches(asset, output)));
+    if (pending.length) execute(gh, ['release', 'upload', tag, ...pending.map(output => output.file), '--clobber', '--repo', repo]);
+    const after = pending.length ? releaseAssets() : before;
+    assert(outputs.every(output => after.some(asset => matches(asset, output))), 'Signed package or verification report SHA256 differs after upload');
     // Keep the CI unsigned reference available for independent sync verification.
   }
   console.log(JSON.stringify(report));
