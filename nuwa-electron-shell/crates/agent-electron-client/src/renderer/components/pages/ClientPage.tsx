@@ -120,6 +120,15 @@ function ClientPage({
     domain: null,
   });
   const [authLoading, setAuthLoading] = useState(true);
+  const [computerName, setComputerName] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    window.electronAPI?.app?.getComputerName?.().then((name) => {
+      if (active) setComputerName(name);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   // ---------- Services ----------
   const [stoppingServices, setStoppingServices] = useState<Set<string>>(
@@ -874,6 +883,11 @@ function ClientPage({
           <span className={styles.sectionTitle}>
             {t("Claw.Client.accountStatus")}
           </span>
+          {computerName && (
+            <span className={styles.computerName} title={computerName}>
+              {computerName}
+            </span>
+          )}
         </div>
         {renderLoginSection()}
       </div>
