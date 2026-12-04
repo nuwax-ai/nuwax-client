@@ -9,7 +9,8 @@ import {
 } from "./fullDiskAccess";
 import { checkMacNotificationPermission } from "./system/macNotificationPermission";
 import { openMacPrivacySettings } from "./system/macPermissions";
-import { APP_DISPLAY_NAME, IS_DEV_PROFILE, COMMERCIAL_PROFILE_NAME } from "@shared/constants";
+import { APP_DISPLAY_NAME, APP_NAME_IDENTIFIER, IS_DEV_PROFILE, COMMERCIAL_PROFILE_NAME } from "@shared/constants";
+import { localizedAppName } from "@shared/utils/localizedAppName";
 import { permissionHelperName } from "@shared/utils/permissionIdentityText";
 import { restartApplication } from "./restartApplication";
 import {
@@ -63,9 +64,16 @@ export function openPermissionGuide(
 }
 function appIdentity() {
   const exe = app.getPath("exe");
+  const appPath = exe.match(/^.*?\.app(?=\/|$)/)?.[0] ?? exe;
+  // The guide points to System Settings, so use the system language for the bundle label.
+  const appName = IS_DEV_PROFILE
+    ? COMMERCIAL_PROFILE_NAME
+    : app.isPackaged && process.platform === "darwin" && APP_NAME_IDENTIFIER === "nuwax"
+      ? localizedAppName(app.getPreferredSystemLanguages()[0] ?? "en")
+      : app.isPackaged ? APP_DISPLAY_NAME : path.basename(exe);
   return {
-    appName: IS_DEV_PROFILE ? COMMERCIAL_PROFILE_NAME : app.isPackaged ? APP_DISPLAY_NAME : path.basename(exe),
-    appPath: exe.match(/^.*?\.app(?=\/|$)/)?.[0] ?? exe,
+    appName,
+    appPath,
   };
 }
 async function safeProbe(

@@ -18,8 +18,8 @@ import {
   DownloadOutlined,
   LinkOutlined,
 } from "@ant-design/icons";
-import { APP_DISPLAY_NAME } from "@shared/constants";
 import { t } from "../../services/core/i18n";
+import { localizedAppName } from "@shared/utils/localizedAppName";
 import type { UpdateState } from "@shared/types/updateTypes";
 import {
   UPDATE_CHANNEL_SETTING_KEY,
@@ -45,6 +45,7 @@ const CHANNEL_SUCCESS_KEYS: Record<UpdateChannel, string> = {
 };
 
 export interface AboutPageProps {
+  appDisplayName?: string;
   /** webview 前端启动时上报的构建信息（界面版本行展示；未上报时显示未知）。 */
   webMeta?: { appVersion?: string; gitHash?: string };
 }
@@ -60,7 +61,7 @@ function InfoRow(props: { label: React.ReactNode; value: React.ReactNode }) {
   );
 }
 
-export default function AboutPage({ webMeta }: AboutPageProps = {}) {
+export default function AboutPage({ webMeta, appDisplayName = localizedAppName(undefined) }: AboutPageProps = {}) {
   const [updateState, setUpdateState] = useState<UpdateState>({
     status: "idle",
   });
@@ -530,10 +531,10 @@ export default function AboutPage({ webMeta }: AboutPageProps = {}) {
               <div className={`${styles.rowLabel} ${styles.rowLabelBrand}`}>
                 <img
                   src="./icon.png"
-                  alt={APP_DISPLAY_NAME}
+                  alt={appDisplayName}
                   className={styles.brandIcon}
                 />
-                {t("Claw.About.aboutApp", { appName: APP_DISPLAY_NAME })}
+                {t("Claw.About.aboutApp", { appName: appDisplayName })}
               </div>
               <div className={styles.rowDesc}>
                 {t("Claw.About.crossPlatformDescription")}
@@ -709,7 +710,7 @@ export default function AboutPage({ webMeta }: AboutPageProps = {}) {
             <span style={{ color: "var(--color-text-secondary)" }}>
               {t("Claw.About.appName")}:
             </span>
-            <span>{debugInfo.appName}</span>
+            <span>{appDisplayName}</span>
 
             <span style={{ color: "var(--color-text-secondary)" }}>
               {t("Claw.About.installerType")}:

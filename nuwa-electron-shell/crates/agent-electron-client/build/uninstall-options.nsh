@@ -8,11 +8,11 @@ Var nuwaxDataRoaming
 Var nuwaxDataLocal
 
 !macro nuwaxUninstallStrings
-  LangString nuwaxUninstallTitle 2052 "卸载女娲Nuwax"
+  LangString nuwaxUninstallTitle 2052 "卸载女娲伙伴"
   LangString nuwaxUninstallInfo 2052 "默认保留本地数据，重新安装后可继续使用。安装目录中的个人文件和外部项目不会删除。"
   LangString nuwaxDeleteDataLabel 2052 "同时删除当前 Windows 用户的本地数据（不可恢复）"
   LangString nuwaxDeleteDataScope 2052 "勾选后删除此账号的设置、登录信息、会话、应用内工作区与缓存："
-  LangString nuwaxUninstallTitle 1028 "解除安裝女媧Nuwax"
+  LangString nuwaxUninstallTitle 1028 "解除安裝女媧夥伴"
   LangString nuwaxUninstallInfo 1028 "預設保留本機資料，重新安裝後可繼續使用。安裝目錄中的個人檔案與外部專案不會刪除。"
   LangString nuwaxDeleteDataLabel 1028 "同時刪除目前 Windows 使用者的本機資料（無法復原）"
   LangString nuwaxDeleteDataScope 1028 "勾選後刪除此帳號的設定、登入資訊、工作階段、應用程式內工作區與快取："
@@ -27,6 +27,7 @@ Var nuwaxDataLocal
 !macroend
 
 !macro customUnInit
+  !insertmacro nuwaxSelectChineseVariant
   !insertmacro windowsInitUninstallPath
   StrCpy $nuwaxDeleteLocalData 0
   ClearErrors

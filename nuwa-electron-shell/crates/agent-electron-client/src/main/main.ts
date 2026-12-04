@@ -1,3 +1,4 @@
+import { getAppDisplayName, onAppDisplayNameChanged, setAppDisplayLanguage } from "./services/appDisplayName";
 import { stopManagedProcesses } from "./bootstrap/stopManagedProcesses";
 import { commercialLifecycle } from "./services/auth/lifecycle";
 import { disposeIMReceiver } from "./services/imReceiverRuntime";
@@ -343,7 +344,7 @@ function createWindow() {
     height: DEFAULT_WINDOW_HEIGHT,
     minWidth: DEFAULT_WINDOW_MIN_WIDTH,
     minHeight: DEFAULT_WINDOW_MIN_HEIGHT,
-    title: APP_DISPLAY_NAME,
+    title: getAppDisplayName(),
     icon: getIconPath(),
     // 首帧底色对齐 .app-loading（index.css --color-bg-layout 两态值），
     // 消除窗口显示瞬间白→浅灰的色跳。
@@ -372,6 +373,7 @@ function createWindow() {
     ? `http://localhost:${DEFAULT_DEV_SERVER_PORT}/`
     : pathToFileURL(indexPath).href;
   if (APP_NAME_IDENTIFIER === "nuwax") {
+    mainWindow.on("page-title-updated", event => event.preventDefault());
     guardHostNavigation(mainWindow.webContents, rendererEntry);
   }
 
@@ -441,7 +443,7 @@ function createWindow() {
       void dialog
         .showMessageBox({
           type: "error",
-          title: APP_DISPLAY_NAME,
+          title: getAppDisplayName(),
           message:
             "界面进程多次异常退出，已停止自动恢复。\nThe window process kept crashing; automatic recovery has stopped.",
           buttons: ["重启应用 / Restart", "退出 / Quit"],
@@ -558,7 +560,7 @@ function createMenu() {
     const hostCommand = (payload: unknown) => () => {
       sendHostCommandToMainWindowGuests(payload);
     };
-    const template = buildMacApplicationMenu(t, APP_DISPLAY_NAME, {
+    const template = buildMacApplicationMenu(t, getAppDisplayName(), {
       about: () => {
         mainWindow?.webContents.send("menu:about");
       },
@@ -910,6 +912,7 @@ app.whenReady().then(async () => {
     APP_NAME_IDENTIFIER === "nuwax"
       ? resolveShellLang(readSetting(NUWAX_WEBVIEW_LANG_KEY))
       : (readSetting("i18n.active_lang") as string | undefined);
+  setAppDisplayLanguage(readSetting(NUWAX_WEBVIEW_LANG_KEY));
   setMainLang(savedLang || DEFAULT_MAIN_LANG);
 
   if (process.platform === "win32") initializeClientUpdater();
@@ -949,6 +952,7 @@ app.whenReady().then(async () => {
   // 主进程只订阅一次；guest 上报和壳 IPC 均经 setMainLang 更新原生菜单。
   if (process.platform === "darwin") {
     onMainLangChanged(createMenu);
+    onAppDisplayNameChanged(createMenu);
     onCapturePreferencesChanged(createMenu);
     onMainNewTaskAvailabilityChanged(createMenu);
   }

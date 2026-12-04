@@ -66,6 +66,7 @@ type TabKey =
   | "about";
 
 interface ClientPageProps {
+  appDisplayName: string;
   onNavigate?: (tab: TabKey) => void;
   services: ServiceItem[];
   servicesLoading: boolean;
@@ -95,6 +96,7 @@ interface AuthState {
 
 // ======================== Component =================
 function ClientPage({
+  appDisplayName,
   onNavigate,
   services,
   servicesLoading,
@@ -628,7 +630,7 @@ function ClientPage({
                 {t("Claw.Client.loginInNuwax")}
               </span>
               <div className={styles.domain}>
-                {t("Claw.Client.loginInNuwaxHint")}
+                {t("Claw.Client.loginInDesktopAppHint", { appName: appDisplayName })}
               </div>
             </div>
           </div>

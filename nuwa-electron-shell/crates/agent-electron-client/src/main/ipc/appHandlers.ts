@@ -42,7 +42,8 @@ import { ticketEpoch } from "../services/commercialTicketSession";
 import { getTrayManager } from "../window/trayManager";
 import { createAutoLaunchManager, getAutoLaunchManager } from "../window/autoLaunchManager";
 import { t } from "../services/i18n";
-import { APP_DISPLAY_NAME, APP_NAME_IDENTIFIER, I18N_KEYS } from "@shared/constants";
+import { APP_NAME_IDENTIFIER, I18N_KEYS } from "@shared/constants";
+import { getAppDisplayName } from "../services/appDisplayName";
 import { checkMacNotificationPermission } from "../services/system/macNotificationPermission";
 import { canUseUpdater as canUseUpdaterFrom, isHostRendererSender } from "./bridgeTrust";
 
@@ -371,7 +372,7 @@ export function registerAppHandlers(ctx: HandlerContext): void {
         isPackaged: app.isPackaged,
         appVersion: app.getVersion(),
         // 关于页展示产品名称；app.getName() 的 ASCII 值仍供更新程序定位卸载文件。
-        appName: APP_DISPLAY_NAME,
+        appName: getAppDisplayName(),
         appPath: app.getAppPath(),
         exePath: app.getPath("exe"),
         installerType,

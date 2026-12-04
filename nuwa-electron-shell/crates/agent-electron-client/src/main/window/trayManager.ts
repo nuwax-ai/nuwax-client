@@ -1,3 +1,4 @@
+import { getAppDisplayName } from "../services/appDisplayName";
 /**
  * 托盘管理器 - Electron 客户端
  *
@@ -11,7 +12,7 @@
 import { Tray, Menu, nativeImage, app, dialog, BrowserWindow } from "electron";
 import * as path from "path";
 import log from "electron-log";
-import { APP_DISPLAY_NAME, I18N_KEYS } from "@shared/constants";
+import { I18N_KEYS } from "@shared/constants";
 import {
   createAutoLaunchManager,
   AutoLaunchManager,
@@ -85,7 +86,7 @@ export class TrayManager {
     this.baseIcon = icon;
 
     this.tray = new Tray(icon);
-    this.tray.setToolTip(APP_DISPLAY_NAME);
+    this.tray.setToolTip(getAppDisplayName());
     this.updateIcon();
 
     // 左键点击显示窗口
@@ -187,7 +188,7 @@ export class TrayManager {
       starting: "Claw.Tray.Status.starting",
     };
     const unread = label ? ` - ${t(I18N_KEYS.IM.UNREAD_MESSAGES, String(this.unreadCount))}` : "";
-    this.tray.setToolTip(`${APP_DISPLAY_NAME} - ${t(statusKey[this.status])}${unread}`);
+    this.tray.setToolTip(`${getAppDisplayName()} - ${t(statusKey[this.status])}${unread}`);
   }
 
   /**
@@ -267,7 +268,7 @@ export class TrayManager {
       },
       { type: "separator" },
       {
-        label: t("Claw.Tray.about", APP_DISPLAY_NAME, app.getVersion()),
+        label: t("Claw.Tray.about", getAppDisplayName(), app.getVersion()),
         enabled: false,
       },
       {

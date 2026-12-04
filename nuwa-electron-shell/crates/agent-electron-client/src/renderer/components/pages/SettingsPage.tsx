@@ -1,3 +1,4 @@
+import { localizedAppName } from "@shared/utils/localizedAppName";
 /**
  * 设置页面（商业版行式重构：分组行列表 + 行内即点即存）
  *
@@ -24,7 +25,6 @@ import {
   Modal,
 } from "antd";
 import {
-  APP_DISPLAY_NAME,
   APP_NAME_IDENTIFIER,
   APP_DATA_DIR_NAME,
   DEFAULT_SERVER_HOST,
@@ -86,7 +86,10 @@ function SettingsRow(props: {
   );
 }
 
-export default function SettingsPage({ onOpenAuthorization }: { onOpenAuthorization?: () => void } = {}) {
+export default function SettingsPage({
+  onOpenAuthorization,
+  appDisplayName = localizedAppName(undefined),
+}: { onOpenAuthorization?: () => void; appDisplayName?: string } = {}) {
   const isMacPlatform = /mac/i.test(navigator.platform);
 
   // 主题
@@ -516,7 +519,7 @@ export default function SettingsPage({ onOpenAuthorization }: { onOpenAuthorizat
           <SettingsRow
             label={t("Claw.Settings.system.autoLaunch")}
             desc={t("Claw.Settings.system.autoLaunchDesc", {
-              appName: APP_DISPLAY_NAME,
+              appName: appDisplayName,
             })}
             control={
               <Switch
