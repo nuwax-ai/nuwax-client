@@ -27,6 +27,7 @@ Var nuwaxDataLocal
 !macroend
 
 !macro customUnInit
+  !insertmacro nuwaxSelectChineseVariant
   !insertmacro windowsInitUninstallPath
   StrCpy $nuwaxDeleteLocalData 0
   ClearErrors

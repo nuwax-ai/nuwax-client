@@ -21,8 +21,26 @@
 !include "${BUILD_RESOURCES_DIR}\windows-install-space.nsh"
 !include "${BUILD_RESOURCES_DIR}\windows-installer-runtime.nsh"
 
+!macro nuwaxSelectChineseVariant
+  !ifndef DISPLAY_LANG_SELECTOR
+    ; NSIS only bundles zh-CN and zh-TW and otherwise matches the primary
+    ; language. Map Chinese variants before it selects the final UI strings.
+    Push $R0
+    System::Call "kernel32::GetUserDefaultUILanguage() i .R0"
+    IntOp $R0 $R0 & 0xffff
+    ${if} $R0 = 0x0C04 ; zh-HK
+    ${orif} $R0 = 0x1404 ; zh-MO
+      StrCpy $LANGUAGE 1028
+    ${elseif} $R0 = 0x1004 ; zh-SG
+      StrCpy $LANGUAGE 2052
+    ${endif}
+    Pop $R0
+  !endif
+!macroend
+
 !macro preInit
   !ifndef BUILD_UNINSTALLER
+    !insertmacro nuwaxSelectChineseVariant
     ; Correlation only; no write target or recovery authority comes from this ID.
     ${GetParameters} $R0
     ${GetOptions} $R0 "/NUWAX-UPDATE-ID=" $nuwaxUpdateAttempt
