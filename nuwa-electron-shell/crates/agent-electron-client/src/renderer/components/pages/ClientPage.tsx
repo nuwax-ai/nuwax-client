@@ -630,7 +630,7 @@ function ClientPage({
                 {t("Claw.Client.loginInNuwax")}
               </span>
               <div className={styles.domain}>
-                {t("Claw.Client.loginInNuwaxHint", { appName: appDisplayName })}
+                {t("Claw.Client.loginInDesktopAppHint", { appName: appDisplayName })}
               </div>
             </div>
           </div>
