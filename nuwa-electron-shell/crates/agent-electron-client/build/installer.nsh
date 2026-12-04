@@ -21,6 +21,10 @@
 !include "${BUILD_RESOURCES_DIR}\windows-install-space.nsh"
 !include "${BUILD_RESOURCES_DIR}\windows-installer-runtime.nsh"
 
+!ifndef BUILD_UNINSTALLER
+Var nuwaxOriginalUserSid
+!endif
+
 !macro nuwaxSelectChineseVariant
   !ifndef DISPLAY_LANG_SELECTOR
     ; NSIS only bundles zh-CN and zh-TW and otherwise matches the primary
@@ -40,32 +44,48 @@
 
 !macro preInit
   !ifndef BUILD_UNINSTALLER
-    ; A per-user installation may need elevation for a protected directory.
-    ; Never let a different administrator account take over its HKCU data.
-    ${if} ${UAC_IsInnerInstance}
-      !insertmacro UAC_AsUser_GetGlobalVar $nuwaxElevatedPerUser
-      ${if} $nuwaxElevatedPerUser == "1"
-        !insertmacro UAC_AsUser_GetGlobal $nuwaxElevatedInstallPath $INSTDIR
-        !insertmacro UAC_AsUser_Call Function nuwaxReadUserIdentity ${UAC_SYNCREGISTERS}
-        StrCpy $R8 "$1"
-        Call nuwaxReadUserIdentity
-        ${if} $R8 == ""
-        ${orif} $1 == ""
-        ${orif} $R8 != $1
-          ${ifNot} ${Silent}
-            MessageBox MB_OK|MB_ICONSTOP "请使用当前登录账户的管理员权限重试。不能使用其他管理员账户安装或升级当前用户版本。"
-          ${endif}
-          SetErrorLevel 2
-          Quit
-        ${endif}
-      ${endif}
-    ${endif}
     !insertmacro nuwaxSelectChineseVariant
     ; Correlation only; no write target or recovery authority comes from this ID.
     ${GetParameters} $R0
     ${GetOptions} $R0 "/NUWAX-UPDATE-ID=" $nuwaxUpdateAttempt
     ClearErrors
     !insertmacro nuwaxInstallerPhase Initialize
+
+    ; A per-user installation may need elevation for a protected directory.
+    ; Never let a different administrator account take over its HKCU data.
+    ${if} ${UAC_IsInnerInstance}
+      ClearErrors
+      !insertmacro UAC_AsUser_GetGlobalVar $nuwaxElevatedPerUser
+      ${if} ${Errors}
+        Call nuwaxStopOnElevationIdentityError
+      ${endif}
+      ${if} $nuwaxElevatedPerUser == "1"
+        !insertmacro UAC_AsUser_GetGlobalVar $nuwaxElevatedInstallPath
+        ${if} ${Errors}
+          Call nuwaxStopOnElevationIdentityError
+        ${endif}
+        !insertmacro UAC_AsUser_GetGlobalVar $nuwaxOriginalUserSid
+        ${if} ${Errors}
+          Call nuwaxStopOnElevationIdentityError
+        ${endif}
+        Call nuwaxReadProcessUserSid
+        Pop $R8
+        ${if} $nuwaxOriginalUserSid == ""
+        ${orif} $R8 == ""
+        ${orif} $nuwaxElevatedInstallPath == ""
+          Call nuwaxStopOnElevationIdentityError
+        ${endif}
+        ${if} $R8 != $nuwaxOriginalUserSid
+          SetErrorLevel 2
+          !insertmacro nuwaxTraceInstaller ElevationAccountMismatch
+          ${ifNot} ${Silent}
+            MessageBox MB_OK|MB_ICONSTOP "请使用当前登录账户的管理员权限重试。不能使用其他管理员账户安装或升级当前用户版本。"
+          ${endif}
+          Quit
+        ${endif}
+        !insertmacro nuwaxTraceInstaller ElevationAccountVerified
+      ${endif}
+    ${endif}
     !insertmacro nuwaxRequireInstallerRuntime
     !insertmacro nuwaxInstallerPhase ResolvePath
     ; NSIS removes its /D tail from $CMDLINE before initMultiUser runs.
@@ -104,15 +124,51 @@
   !ifndef BUILD_UNINSTALLER
     !insertmacro nuwaxInstallerRuntimeFunctions
     !insertmacro nuwaxInstallSpaceFunctions
-    ; CSV without a header contains the account and SID, independent of locale.
-    ; Return an empty value on any failure, which makes elevation fail closed.
-    Function nuwaxReadUserIdentity
-      nsExec::ExecToStack /TIMEOUT=10000 `"$SYSDIR\whoami.exe" /user /fo csv /nh`
-      Pop $0
-      Pop $1
-      ${if} $0 != 0
-        StrCpy $1 ""
+    ; Return the current process token's user SID, or an empty string on error.
+    Function nuwaxReadProcessUserSid
+      Push $0
+      Push $1
+      Push $2
+      Push $3
+      Push $4
+      StrCpy $0 ""
+      System::Call 'kernel32::GetCurrentProcess() p.s'
+      ; TOKEN_QUERY = 8, TokenUser = 1. TOKEN_USER starts with the SID pointer.
+      System::Call 'advapi32::OpenProcessToken(p s, i 8, *p .r1) i.r4'
+      ${if} $4 != 0
+        System::Call 'advapi32::GetTokenInformation(p r1, i 1, p 0, i 0, *i .r2) i'
+        ${if} $2 > 0
+          System::Alloc $2
+          Pop $3
+          ${if} $3 != 0
+            System::Call 'advapi32::GetTokenInformation(p r1, i 1, p r3, i r2, *i .r2) i.r4'
+            ${if} $4 != 0
+              System::Call '*$3(p .r2)'
+              System::Call 'advapi32::ConvertSidToStringSidW(p r2, *p .r4) i.r2'
+              ${if} $2 != 0
+                System::Call 'kernel32::lstrcpynW(w .r0, p r4, i ${NSIS_MAX_STRLEN}) p'
+                System::Call 'kernel32::LocalFree(p r4) p'
+              ${endif}
+            ${endif}
+            System::Free $3
+          ${endif}
+        ${endif}
+        System::Call 'kernel32::CloseHandle(p r1) i'
       ${endif}
+      Pop $4
+      Pop $3
+      Pop $2
+      Pop $1
+      Exch $0
+    FunctionEnd
+
+    Function nuwaxStopOnElevationIdentityError
+      SetErrorLevel 2
+      !insertmacro nuwaxTraceInstaller ElevationIdentityUnavailable
+      ${ifNot} ${Silent}
+        MessageBox MB_OK|MB_ICONSTOP "无法核验授权前后的账户身份，安装已停止。请重新运行安装包并重试授权。"
+      ${endif}
+      Quit
     FunctionEnd
 
     Function nuwaxMaybeElevateInstall
@@ -120,7 +176,14 @@
         ${if} $installMode == "CurrentUser"
         ${andif} $nuwaxSpaceCode == 5
         ${andifNot} ${UAC_IsAdmin}
+          Call nuwaxReadProcessUserSid
+          Pop $nuwaxOriginalUserSid
+          ${if} $nuwaxOriginalUserSid == ""
+            Call nuwaxStopOnElevationIdentityError
+          ${endif}
+          StrCpy $nuwaxElevatedInstallPath "$INSTDIR"
           StrCpy $nuwaxElevatedPerUser "1"
+          !insertmacro nuwaxTraceInstaller ElevationRequested
           ${ifNot} ${Silent}
             ShowWindow $HWNDPARENT ${SW_HIDE}
           ${endif}
