@@ -94,6 +94,7 @@ namespace Nuwax {
 }
 
 function Invoke-InstallSpaceCheck {
+  $installAccessDenied = $false
   try {
     if ($UnpackedSizeKB -le 0 -or [decimal]$UnpackedSizeKB * 1024 -gt [long]::MaxValue) { throw 'Missing or invalid build-time payload size.' }
     $installer = Get-Item -LiteralPath $InstallerPath -Force
@@ -108,7 +109,8 @@ function Invoke-InstallSpaceCheck {
     )
     if ($SevenZip) { $requests += [pscustomobject]@{ Path = $TempPath; Bytes = $unpacked; Role = '临时解压文件' } }
     $budget = @(Get-InstallSpaceBudget $requests { param($p) Get-InstallSpaceVolume $p })
-    Assert-InstallWriteAccess $InstallDir '程序目录'
+    try { Assert-InstallWriteAccess $InstallDir '程序目录' }
+    catch [UnauthorizedAccessException] { $installAccessDenied = $true; throw }
     Assert-InstallWriteAccess $TempPath '临时目录'
     Assert-InstallWriteAccess ([IO.Path]::GetDirectoryName($CachePath)) '更新缓存目录'
     $lines = @(Format-InstallSpaceBudget $budget)
@@ -121,6 +123,7 @@ function Invoke-InstallSpaceCheck {
     $detail = $_.Exception.Message
     try { [IO.File]::WriteAllText($ReportPath, ('安装目录、写入权限或磁盘空间检查失败。请选择当前账户可写的目录，或使用原安装账户检查目录权限后重试。' + "`r`n" + $detail), [Text.Encoding]::Unicode) } catch { }
     Write-Output ('SPACE_QUERY_FAILED ' + $detail)
+    if ($installAccessDenied) { return 5 }
     return 2
   }
 }
@@ -151,7 +154,18 @@ function Assert-InstallWriteAccess([string]$Path, [string]$Role) {
     $probe=Join-Path $parent ([IO.Path]::GetRandomFileName())
     $stream=[IO.FileStream]::new($probe,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None,4096,[IO.FileOptions]::DeleteOnClose)
     $stream.WriteByte(0); $stream.Flush()
-  } catch { throw ($Role + ': ' + $Path + "`r`n" + $_.Exception.Message) }
+  } catch {
+    $detail = $Role + ': ' + $Path + "`r`n" + $_.Exception.Message
+    $cause = $_.Exception
+    while ($cause) {
+      if ($cause -is [UnauthorizedAccessException] -or
+          ($cause -is [ComponentModel.Win32Exception] -and $cause.NativeErrorCode -eq 5)) {
+        throw [UnauthorizedAccessException]::new($detail, $_.Exception)
+      }
+      $cause = $cause.InnerException
+    }
+    throw $detail
+  }
   finally { if ($stream) { $stream.Dispose() } }
 }
 

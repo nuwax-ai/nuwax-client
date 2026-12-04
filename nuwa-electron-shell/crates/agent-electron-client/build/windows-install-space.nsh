@@ -4,6 +4,9 @@
 Var nuwaxSpaceCode
 Var nuwaxSpaceReport
 Var nuwaxSpaceLabel
+; Set by the original installer only after a program-directory access denial.
+Var nuwaxElevatedPerUser
+Var nuwaxElevatedInstallPath
 
 ; The commercial include is read before the vendor declares installMode/x64
 ; helpers. Emit functions from customHeader after those declarations exist.
@@ -82,6 +85,7 @@ FunctionEnd
 !macro nuwaxRequireInstallSpace
   ${do}
     Call nuwaxCheckInstallSpace
+    Call nuwaxMaybeElevateInstall
     ${if} $nuwaxSpaceCode == 0
       ${exitdo}
     ${endif}
@@ -102,6 +106,7 @@ FunctionEnd
     ; Check that same final directory before showing a failure page.
     Call nuwaxInstFilesPre
     Call nuwaxCheckInstallSpace
+    Call nuwaxMaybeElevateInstall
     ${if} $nuwaxSpaceCode == 0
       Abort
     ${endif}
@@ -124,6 +129,7 @@ FunctionEnd
   Function nuwaxSpacePageRetry
     Pop $R0
     Call nuwaxCheckInstallSpace
+    Call nuwaxMaybeElevateInstall
     ${NSD_SetText} $nuwaxSpaceLabel "$nuwaxSpaceReport"
     GetDlgItem $R0 $HWNDPARENT 1
     ${if} $nuwaxSpaceCode == 0
@@ -134,6 +140,7 @@ FunctionEnd
   FunctionEnd
   Function nuwaxSpacePageLeave
     Call nuwaxCheckInstallSpace
+    Call nuwaxMaybeElevateInstall
     ${if} $nuwaxSpaceCode != 0
       ${NSD_SetText} $nuwaxSpaceLabel "$nuwaxSpaceReport"
       Abort
