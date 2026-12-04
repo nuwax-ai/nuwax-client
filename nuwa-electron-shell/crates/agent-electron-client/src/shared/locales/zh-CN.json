@@ -553,7 +553,7 @@
   "Claw.About.distCheck.openSettings": "打开设置",
   "Claw.About.distCheck.checkedAt": "检查于 {minutes} 分钟前",
   "Claw.About.distCheck.refresh": "重新检查",
-  "Claw.About.restartNow": "立即更新",
+  "Claw.About.updateClient": "更新客户端",
   "Claw.About.later": "稍后安装",
   "Claw.About.installFailed": "安装更新失败",
   "Claw.About.downloadFailed": "下载失败",

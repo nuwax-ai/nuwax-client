@@ -553,7 +553,7 @@
   "Claw.About.distCheck.openSettings": "Open settings",
   "Claw.About.distCheck.checkedAt": "Checked {minutes} min ago",
   "Claw.About.distCheck.refresh": "Recheck",
-  "Claw.About.restartNow": "Update Now",
+  "Claw.About.updateClient": "Update Client",
   "Claw.About.later": "Install Later",
   "Claw.About.installFailed": "Update installation failed",
   "Claw.About.downloadFailed": "Download failed",

@@ -14,6 +14,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const mockExistsSync = vi.fn((...args: unknown[]) => false);
 const mockReaddirSync = vi.fn((...args: unknown[]) => [] as string[]);
+const mockUnlink = vi.fn(async (..._args: unknown[]) => {});
 const mockAppOnce = vi.fn();
 const mockAppVersion = vi.fn(() => "0.9.4");
 let lastFakeUpdater: any;
@@ -56,6 +57,7 @@ vi.mock("fs", () => ({
   existsSync: (...args: unknown[]) => mockExistsSync(...args),
   readdirSync: (...args: unknown[]) => mockReaddirSync(...args),
   readFileSync: (...args: unknown[]) => mockReadFileSync(...args),
+  promises: { unlink: (...args: unknown[]) => mockUnlink(...args) },
 }));
 
 vi.mock("./linuxDebInstaller", () => ({
@@ -1067,11 +1069,11 @@ describe("resolveRecheckIntervalMs", () => {
 });
 
 describe("shouldSkipBackgroundCheck", () => {
-  it("checking/downloading/downloaded 应跳过", async () => {
+  it("checking/downloading/installing 应跳过，已下载仍允许后台复检", async () => {
     const { shouldSkipBackgroundCheck } = await importFresh();
     expect(shouldSkipBackgroundCheck("checking")).toBe(true);
     expect(shouldSkipBackgroundCheck("downloading")).toBe(true);
-    expect(shouldSkipBackgroundCheck("downloaded")).toBe(true);
+    expect(shouldSkipBackgroundCheck("downloaded")).toBe(false);
     expect(shouldSkipBackgroundCheck("installing")).toBe(true);
   });
 
@@ -1983,6 +1985,44 @@ describe("Windows / macOS 可选一键更新策略", () => {
     expect(mockWindowsCommit).toHaveBeenCalledOnce();
   });
 
+  it("下载时网络变化后自动重试，不显示中间错误并在成功后显示已下载", async () => {
+    mockLinux();
+    const { mod } = await setup(false);
+    mockUpdaterDownloadUpdate.mockImplementationOnce(async () => {
+      const error = new Error("net::ERR_NETWORK_CHANGED");
+      emit("error", error);
+      throw error;
+    }).mockImplementationOnce(async () => {
+      emit("update-downloaded", { version: "0.9.5", downloadedFile: "/cache/update.deb" });
+    });
+
+    const download = mod.downloadUpdate();
+    await vi.waitFor(() => expect(mockUpdaterDownloadUpdate).toHaveBeenCalledTimes(1));
+    expect(mod.getUpdateState()).toMatchObject({ status: "downloading", error: undefined });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await download).toEqual({ success: true });
+    expect(mockUpdaterDownloadUpdate).toHaveBeenCalledTimes(2);
+    expect(mod.getUpdateState()).toMatchObject({ status: "downloaded", error: undefined });
+  });
+
+  it("网络持续变化时最多重试三次并报告错误", async () => {
+    mockLinux();
+    const { mod, cleanup } = await setup(false);
+    mockUpdaterDownloadUpdate.mockImplementation(async () => {
+      const error = new Error("net::ERR_NETWORK_CHANGED");
+      emit("error", error);
+      throw error;
+    });
+
+    const download = mod.downloadUpdate();
+    await vi.waitFor(() => expect(mockUpdaterDownloadUpdate).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(3_500);
+    expect(await download).toEqual({ success: false, error: "net::ERR_NETWORK_CHANGED" });
+    expect(mockUpdaterDownloadUpdate).toHaveBeenCalledTimes(4);
+    expect(mod.getUpdateState()).toMatchObject({ status: "error", error: "net::ERR_NETWORK_CHANGED" });
+    expect(cleanup).not.toHaveBeenCalled();
+  });
+
   it("macOS 未启用策略时保持分步安装", async () => {
     mockDarwin();
     const { mod, cleanup } = await setup(false);
@@ -2123,6 +2163,7 @@ describe("自动下载更新（默认关闭）", () => {
     mockAppOnce.mockClear();
     mockPowerMonitorOn.mockClear();
     mockShellOpenExternal.mockClear();
+    mockUnlink.mockClear();
     const { readSetting } = await import("../db");
     vi.mocked(readSetting).mockImplementation(key => key === "update_auto_download" ? preference : null);
     respondLatestJson({ version: "0.9.5" });
@@ -2165,6 +2206,7 @@ describe("自动下载更新（默认关闭）", () => {
     expect(mod.getUpdateState().installAfterDownload).toBe(true);
     expect(mockUpdaterDownloadUpdate).toHaveBeenCalledOnce();
     expect(mod.getUpdateState()).toMatchObject({ status: "downloaded", version: "0.9.5" });
+    if (platform === "darwin") expect(lastFakeUpdater.autoInstallOnAppQuit).toBe(false);
     expect(cleanup).not.toHaveBeenCalled();
     expect(markQuitting).not.toHaveBeenCalled();
     expect(mockUpdaterQuitAndInstall).not.toHaveBeenCalled();
@@ -2217,6 +2259,142 @@ describe("自动下载更新（默认关闭）", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(mockUpdaterDownloadUpdate).toHaveBeenCalledTimes(2);
     expect(mod.getUpdateState().status).toBe("downloaded");
+  });
+
+  it("已下载后定时检查更高版本并替换，只删除更新器目录里的旧包", async () => {
+    preference = true;
+    const emit = (version: string) => {
+      const handler = mockUpdaterOn.mock.calls.find(call => call[0] === "update-downloaded")![1] as (info: unknown) => void;
+      handler({ version, downloadedFile: `/cache/pending/update-${version}.zip` });
+    };
+    let next = "0.9.5";
+    mockUpdaterDownloadUpdate.mockImplementation(async () => emit(next));
+    const mod = await importFreshWithUpdaterMock();
+    mod.initAutoUpdater(() => null);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(mod.getUpdateState()).toMatchObject({ status: "downloaded", version: "0.9.5" });
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    expect(mockUpdaterDownloadUpdate).toHaveBeenCalledTimes(1);
+    expect(mod.getUpdateState().status).toBe("downloaded");
+    next = "0.9.7";
+    respondLatestJson({ version: next });
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    expect(mod.getUpdateState()).toMatchObject({ status: "downloaded", version: next });
+    expect(mockUpdaterDownloadUpdate).toHaveBeenCalledTimes(2);
+    expect(mockUnlink).toHaveBeenCalledOnce();
+    expect(mockUnlink).toHaveBeenCalledWith("/cache/pending/update-0.9.5.zip");
+    expect(mockUpdaterQuitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it("已下载后复检失败或源版本回退时，保留原包和安装状态", async () => {
+    preference = true;
+    const mod = await importFreshWithUpdaterMock();
+    mod.initAutoUpdater(() => null);
+    await vi.advanceTimersByTimeAsync(1000);
+    respondLatestJson({ version: "0.9.4" });
+    await mod.checkForUpdates({ background: true });
+    expect(mod.getUpdateState()).toMatchObject({ status: "downloaded", version: "0.9.5" });
+    mockNetRequest.mockImplementation(() => { throw new Error("offline"); });
+    await mod.checkForUpdates({ background: true });
+    expect(mod.getUpdateState()).toMatchObject({ status: "downloaded", version: "0.9.5" });
+    expect(mockUpdaterDownloadUpdate).toHaveBeenCalledOnce();
+    expect(mockUnlink).not.toHaveBeenCalled();
+  });
+
+  it("新版下载失败不会删除旧包或在退出时安装旧版本，后续检查可重试", async () => {
+    preference = true;
+    mockUpdaterDownloadUpdate.mockImplementation(async () => {
+      const handler = mockUpdaterOn.mock.calls.find(call => call[0] === "update-downloaded")![1] as (info: unknown) => void;
+      handler({ version: "0.9.5", downloadedFile: "/cache/pending/update-0.9.5.zip" });
+    });
+    const mod = await importFreshWithUpdaterMock();
+    mod.initAutoUpdater(() => null);
+    await vi.advanceTimersByTimeAsync(1000);
+    respondLatestJson({ version: "0.9.6" });
+    mockUpdaterDownloadUpdate.mockRejectedValueOnce(new Error("offline"));
+    await mod.checkForUpdates({ background: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mod.getUpdateState()).toMatchObject({ status: "error" });
+    expect(lastFakeUpdater.autoInstallOnAppQuit).toBe(false);
+    expect(mockUnlink).not.toHaveBeenCalled();
+    mockUpdaterDownloadUpdate.mockImplementation(async () => {
+      const handler = mockUpdaterOn.mock.calls.find(call => call[0] === "update-downloaded")![1] as (info: unknown) => void;
+      handler({ version: "0.9.6", downloadedFile: "/cache/pending/update-0.9.6.zip" });
+    });
+    await mod.checkForUpdates({ background: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mod.getUpdateState()).toMatchObject({ status: "downloaded", version: "0.9.6" });
+    expect(mockUnlink).toHaveBeenCalledWith("/cache/pending/update-0.9.5.zip");
+  });
+
+  it("新版元数据与安装清单不一致时保留已下载的版本", async () => {
+    preference = true;
+    const mod = await importFreshWithUpdaterMock();
+    mod.initAutoUpdater(() => null);
+    await vi.advanceTimersByTimeAsync(1000);
+    respondLatestJson({ version: "0.9.7" });
+    mockUpdaterCheckForUpdates.mockResolvedValueOnce({ updateInfo: { version: "0.9.6" } });
+    const result = await mod.checkForUpdates({ background: true });
+    expect(result.error).toContain("manifest");
+    expect(mod.getUpdateState()).toMatchObject({ status: "downloaded", version: "0.9.5" });
+    expect(mockUpdaterDownloadUpdate).toHaveBeenCalledOnce();
+    expect(mockUnlink).not.toHaveBeenCalled();
+  });
+
+  it("已下载后关闭自动下载，不主动替换现有安装包", async () => {
+    preference = true;
+    const mod = await importFreshWithUpdaterMock();
+    mod.initAutoUpdater(() => null);
+    await vi.advanceTimersByTimeAsync(1000);
+    preference = false;
+    respondLatestJson({ version: "0.9.6" });
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    expect(mod.getUpdateState()).toMatchObject({ status: "downloaded", version: "0.9.5" });
+    expect(mockUpdaterDownloadUpdate).toHaveBeenCalledOnce();
+    expect(mockUnlink).not.toHaveBeenCalled();
+  });
+
+  it("托盘更新入口在下载完成后提示更新客户端并直接安装", async () => {
+    preference = true;
+    mockShowMessageBox.mockReset().mockResolvedValue({ response: 0 });
+    const mod = await importFreshWithUpdaterMock();
+    mod.initAutoUpdater(() => null, undefined, undefined, { installAfterDownload: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    await mod.showUpdateDialogFlow();
+    expect(mockShowMessageBox).toHaveBeenCalledOnce();
+    expect(mockShowMessageBox.mock.calls[0][0]).toMatchObject({
+      detail: "Claw.AutoUpdater.updateDownloaded",
+      buttons: ["Claw.About.updateClient", "Claw.AutoUpdater.later"],
+    });
+    expect(mockUpdaterDownloadUpdate).toHaveBeenCalledOnce();
+    expect(mockUpdaterQuitAndInstall).toHaveBeenCalledOnce();
+  });
+
+  it("复检期间用户点击更新，等待新版本替换后再安装", async () => {
+    preference = true;
+    let next = "0.9.5";
+    mockUpdaterDownloadUpdate.mockImplementation(async () => {
+      const handler = mockUpdaterOn.mock.calls.find(call => call[0] === "update-downloaded")![1] as (info: unknown) => void;
+      handler({ version: next, downloadedFile: `/cache/pending/update-${next}.zip` });
+    });
+    const mod = await importFreshWithUpdaterMock();
+    mod.initAutoUpdater(() => null, undefined, undefined, { installAfterDownload: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    next = "0.9.6";
+    respondLatestJson({ version: next });
+    let finish!: () => void;
+    mockUpdaterCheckForUpdates.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    const check = mod.checkForUpdates({ background: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(finish).toBeTypeOf("function");
+    const install = mod.installUpdate();
+    expect(mockUpdaterQuitAndInstall).not.toHaveBeenCalled();
+    finish();
+    await check;
+    expect(await install).toEqual({ success: true });
+    expect(mod.getUpdateState()).toMatchObject({ status: "installing", version: next });
+    expect(mockUpdaterDownloadUpdate).toHaveBeenCalledTimes(2);
+    expect(mockUpdaterQuitAndInstall).toHaveBeenCalledOnce();
   });
 
   it("检查失败或没有新版时不自动下载", async () => {
