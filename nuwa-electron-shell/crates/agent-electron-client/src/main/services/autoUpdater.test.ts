@@ -2316,7 +2316,7 @@ describe("自动下载更新（默认关闭）", () => {
     expect(mockUnlink).not.toHaveBeenCalled();
   });
 
-  it("托盘更新入口在下载完成后提示重启客户端并直接安装", async () => {
+  it("托盘更新入口在下载完成后提示更新客户端并直接安装", async () => {
     preference = true;
     mockShowMessageBox.mockReset().mockResolvedValue({ response: 0 });
     const mod = await importFreshWithUpdaterMock();
@@ -2326,7 +2326,7 @@ describe("自动下载更新（默认关闭）", () => {
     expect(mockShowMessageBox).toHaveBeenCalledOnce();
     expect(mockShowMessageBox.mock.calls[0][0]).toMatchObject({
       detail: "Claw.AutoUpdater.updateDownloaded",
-      buttons: ["Claw.About.restartNow", "Claw.AutoUpdater.later"],
+      buttons: ["Claw.About.updateClient", "Claw.AutoUpdater.later"],
     });
     expect(mockUpdaterDownloadUpdate).toHaveBeenCalledOnce();
     expect(mockUpdaterQuitAndInstall).toHaveBeenCalledOnce();
