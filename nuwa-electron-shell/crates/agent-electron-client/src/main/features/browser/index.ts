@@ -1,4 +1,4 @@
-import { dialog, powerMonitor } from "electron";
+import { powerMonitor } from "electron";
 import type { WebContents } from "electron";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -17,7 +17,6 @@ import type {
 } from "../_kit/types";
 import {
   AgentBrowserController,
-  type AgentBrowserActionRequest,
   type AgentBrowserAuthorizationRequest,
   type RevokeReason,
 } from "./agent/controller";
@@ -78,15 +77,6 @@ export function isAgentOwnedBrowserPage(contents: WebContents): boolean {
   }
 }
 
-function truncate(value: string, max: number): string {
-  return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
-}
-
-/** Tab titles are untrusted page input; keep them on one dialog line. */
-function safeLabel(value: string): string {
-  return value.replace(/\s+/g, " ").trim();
-}
-
 export async function confirmAgentBrowserAccess(
   request: AgentBrowserAuthorizationRequest,
 ): Promise<number | null> {
@@ -96,86 +86,8 @@ export async function confirmAgentBrowserAccess(
   return active >= 0 ? active : null;
 }
 
-export async function confirmAgentBrowserAction(
-  ctx: FeatureContext,
-  request: AgentBrowserActionRequest,
-): Promise<boolean> {
-  if (request.action.kind === "open-window" || request.action.kind === "open-tab")
-    return true;
-  const t = (key: string) => ctx.translate?.(key) ?? key;
-  const labels = {
-    title: t("Claw.Browser.agentActionTitle"),
-    message: t("Claw.Browser.agentActionMessage"),
-    session: t("Claw.Browser.agentRequestSession"),
-    unknownSession: t("Claw.Browser.agentRequestUnknownSession"),
-    site: t("Claw.Browser.agentActionSite"),
-    action: t("Claw.Browser.agentActionKind"),
-    click: t("Claw.Browser.agentActionClick"),
-    type: t("Claw.Browser.agentActionType"),
-    navigate: t("Claw.Browser.agentActionNavigate"),
-    submit: t("Claw.Browser.agentActionSubmit"),
-    element: t("Claw.Browser.agentActionElement"),
-    target: t("Claw.Browser.agentActionTarget"),
-    noText: t("Claw.Browser.agentActionNoText"),
-    allow: t("Claw.Browser.agentAllowAction"),
-    deny: t("Claw.Browser.agentDeny"),
-  };
-  const { action } = request;
-  const actionText =
-    action.kind === "click"
-      ? labels.click
-      : action.kind === "type"
-        ? labels.type
-        : labels.navigate;
-  const element = action.element
-    ? `${safeLabel(action.element.role)}${action.element.name ? ` ${JSON.stringify(truncate(safeLabel(action.element.name), 80))}` : ""}`
-    : "";
-  const detail = [
-    `${labels.session}: ${request.conversationId ?? labels.unknownSession}`,
-    `${labels.site}: ${request.page.origin}`,
-    `${labels.action}: ${actionText}`,
-    ...(element ? [`${labels.element}: ${element}`] : []),
-    ...(action.url && action.kind === "navigate"
-      ? [`${labels.target}: ${safeLabel(action.url)}`]
-      : []),
-    ...(action.submit ? [labels.submit] : []),
-    ...(action.kind === "type" ? [labels.noText] : []),
-  ].join("\n");
-  const parent =
-    request.window && !request.window.isDestroyed()
-      ? request.window
-      : (() => {
-          try {
-            return ctx.windows?.getMain?.() ?? undefined;
-          } catch {
-            return undefined;
-          }
-        })();
-  const options = {
-    type: "question" as const,
-    title: labels.title,
-    message: labels.message,
-    detail,
-    buttons: [labels.allow, labels.deny],
-    // Default and Escape deny the action.
-    defaultId: 1,
-    cancelId: 1,
-    noLink: true,
-  };
-  try {
-    if (parent && !parent.isDestroyed()) {
-      if (parent.isMinimized()) parent.restore();
-      parent.show();
-      parent.focus();
-    }
-    const result = parent
-      ? await dialog.showMessageBox(parent, options)
-      : await dialog.showMessageBox(options);
-    return result.response === 0;
-  } catch {
-    return false;
-  }
-}
+// The Nuwax browser grants actions within the existing session and tab checks.
+export const allowAgentBrowserAction = async (): Promise<boolean> => true;
 
 export const browserFeature: DesktopFeature = {
   id: "browser",
@@ -215,7 +127,7 @@ export const browserFeature: DesktopFeature = {
       enabled,
       log: ctx.log,
       confirm: confirmAgentBrowserAccess,
-      confirmAction: (request) => confirmAgentBrowserAction(ctx, request),
+      confirmAction: allowAgentBrowserAction,
     });
     type BrowserGrant = {
       secret: string;
@@ -255,7 +167,7 @@ export const browserFeature: DesktopFeature = {
     const windowManager = new AgentWindowManager({
       windows,
       enabled,
-      confirmAction: (request) => confirmAgentBrowserAction(ctx, request),
+      confirmAction: allowAgentBrowserAction,
       isActiveOwner: (sessionKey, owner) => {
         for (const grant of grants.values())
           if (

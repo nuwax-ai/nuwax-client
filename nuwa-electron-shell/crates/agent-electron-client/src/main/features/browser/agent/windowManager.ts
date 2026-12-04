@@ -325,7 +325,13 @@ export class AgentWindowManager {
           };
         });
         return outcome(
-          `Agent window ${list.windowId} has ${tabs.length} tab(s).`,
+          [
+            `Agent window ${list.windowId} has ${tabs.length} tab(s).`,
+            // Some MCP clients pass only the textual result to the model.
+            ...tabs.map(({ tabId, title, url, active }) =>
+              JSON.stringify({ tabId, title, url, active }),
+            ),
+          ].join("\n"),
           { windowId: list.windowId, tabs },
         );
       }

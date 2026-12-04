@@ -1,13 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import type { FeatureContext } from "../_kit/types";
 import type {
-  AgentBrowserActionRequest,
   AgentBrowserAuthorizationRequest,
 } from "./agent/controller";
 
 const showMessageBox = vi.hoisted(() => vi.fn());
 vi.mock("electron", () => ({ dialog: { showMessageBox }, powerMonitor: {} }));
-import { confirmAgentBrowserAccess, confirmAgentBrowserAction } from "./index";
+import { allowAgentBrowserAction, confirmAgentBrowserAccess } from "./index";
 
 describe("browser default authorization", () => {
   it("selects the active page without opening a dialog", async () => {
@@ -23,25 +21,8 @@ describe("browser default authorization", () => {
     await expect(confirmAgentBrowserAccess(request)).resolves.toBeNull();
   });
 
-  it.each(["open-window", "open-tab"] as const)(
-    "allows %s without opening a dialog",
-    async (kind) => {
-      showMessageBox.mockClear();
-      const request = { action: { kind } } as AgentBrowserActionRequest;
-      await expect(confirmAgentBrowserAction({} as FeatureContext, request)).resolves.toBe(true);
-      expect(showMessageBox).not.toHaveBeenCalled();
-    },
-  );
-
-  it("still asks before a page action", async () => {
-    showMessageBox.mockReset().mockResolvedValue({ response: 0 });
-    const request = {
-      conversationId: "conversation",
-      window: null,
-      page: { origin: "https://example.com" },
-      action: { kind: "click", element: { role: "button", name: "Submit" } },
-    } as AgentBrowserActionRequest;
-    await expect(confirmAgentBrowserAction({} as FeatureContext, request)).resolves.toBe(true);
-    expect(showMessageBox).toHaveBeenCalledOnce();
+  it("allows actions without asking for native confirmation", async () => {
+    await expect(allowAgentBrowserAction()).resolves.toBe(true);
+    expect(showMessageBox).not.toHaveBeenCalled();
   });
 });

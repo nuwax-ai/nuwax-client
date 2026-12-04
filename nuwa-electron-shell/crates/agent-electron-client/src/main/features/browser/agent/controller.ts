@@ -90,7 +90,7 @@ export interface AgentBrowserActionRequest {
   action: AgentBrowserAction;
 }
 
-/** One native approval per side-effecting action; false means the user declined. */
+/** Host policy for browser actions after page access is granted. */
 export type AgentBrowserActionConfirm = (
   request: AgentBrowserActionRequest,
 ) => Promise<boolean>;
@@ -677,7 +677,7 @@ export class AgentBrowserController {
             "pageLoading",
             "The page is still loading. Observe it before another action.",
           );
-        await this.runAction(
+        const reloaded = await this.runAction(
           binding,
           signal,
           "navigate",
@@ -686,7 +686,13 @@ export class AgentBrowserController {
             // Re-check the destination after the user decision.
             const verified = this.navigationTarget(raw, binding.origin);
             guard.check();
+            if (binding.contents.getURL() === verified) {
+              mark();
+              binding.contents.reload();
+              return true;
+            }
             await navigateTo(binding.contents, verified, guard, mark);
+            return false;
           },
           {
             confirm: (actionSignal) =>
@@ -704,7 +710,7 @@ export class AgentBrowserController {
         binding.observation = null;
         await this.settleLoading(binding, signal, 15_000).catch(() => undefined);
         this.assertLive(binding);
-        return outcome(`Navigating to ${target}.`, {
+        return outcome(reloaded ? `Refreshed ${target}.` : `Navigating to ${target}.`, {
           url: binding.contents.getURL(),
           loading: binding.contents.isLoading(),
         });
@@ -1130,7 +1136,7 @@ export class AgentBrowserController {
     if (url.origin !== origin)
       throw new AgentBrowserError(
         "crossOrigin",
-        "Cross-site navigation needs a new user authorization. Ask the user to authorize the destination tab, then observe it.",
+        "Cross-site navigation is unavailable on this tab. Open the destination in a new tab and request access to it.",
       );
     return url.href;
   }
