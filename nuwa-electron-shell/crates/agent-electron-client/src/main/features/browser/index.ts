@@ -191,12 +191,16 @@ export const browserFeature: DesktopFeature = {
       },
       log: ctx.log,
     });
+    const stopAgentControl = () => {
+      windowManager.cancelPending();
+      // Page access is automatic, so releasing the page alone would allow
+      // the same turn to acquire it again immediately.
+      for (const grant of grants.values())
+        if (grant.active) endGrantTurn(grant, "revokedByUser");
+    };
     windows.configureAgent?.({
       state: (contentsId) => controller.stateFor(contentsId),
-      revokeAll: () => {
-        windowManager.cancelPending();
-        controller.revokeAll("revokedByUser");
-      },
+      revokeAll: stopAgentControl,
       revoke: (contents) => controller.revokePage(contents, "revokedByUser"),
     });
     const gateway = new BrowserGateway({
@@ -285,6 +289,9 @@ export const browserFeature: DesktopFeature = {
           const owned = new Set<BrowserGrant>();
           const namespace = randomUUID();
           const nextOwner = () => `${namespace}:${randomUUID()}`;
+          // Finish callbacks can outlive a transport grant. Give each turn a
+          // distinct number even when the same session is re-bound.
+          let turnSequence = 0;
           const dropGrant = (grant: BrowserGrant) => {
             endGrantTurn(grant, "sessionEnded");
             releaseGrant(grant);
@@ -354,7 +361,7 @@ export const browserFeature: DesktopFeature = {
               if (grant.active) endGrantTurn(grant, "turnEnded");
               grant.owner = nextOwner();
               grant.active = true;
-              grant.turn += 1;
+              grant.turn = ++turnSequence;
               if (!grant.conversationId) {
                 try {
                   grant.conversationId =
@@ -401,10 +408,7 @@ export const browserFeature: DesktopFeature = {
                   {
                     id: "stop",
                     labelKey: "Claw.Browser.agentStop",
-                    run: () => {
-                      windowManager.cancelPending();
-                      controller.revokeAll("revokedByUser");
-                    },
+                    run: stopAgentControl,
                   },
                 ],
               }
@@ -432,8 +436,7 @@ export const browserFeature: DesktopFeature = {
     // Lock/suspend means the user is no longer present to watch the tab. Keep
     // the session grant so the same session can ask again after unlock.
     const revokeWhileAbsent = () => {
-      windowManager.cancelPending();
-      controller.revokeAll("revokedByUser");
+      stopAgentControl();
       syncActivity();
     };
     try {

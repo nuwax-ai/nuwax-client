@@ -230,7 +230,14 @@ describe("browser feature lifecycle", () => {
       expect((await callObserve(4)).result.structuredContent.code).toBe(
         "noAuthorization",
       );
-      participant.finish("session-1", 2);
+      // Stop blocks new browser calls in this turn, even when the Agent can
+      // request page access without a prompt.
+      mocks.configureAgent.mock.calls[0][0].revokeAll();
+      expect((await callObserve(5)).error.message).toBe("notAuthorized");
+      expect(fs.existsSync(grantFile)).toBe(true);
+      const nextTurn = participant.start("session-1");
+      expect((await callObserve(6)).result.structuredContent.code).toBe("noAuthorization");
+      participant.finish("session-1", nextTurn);
       participant.remove("session-1");
       expect(fs.existsSync(grantFile)).toBe(false);
       client.socket.destroy();
@@ -278,7 +285,7 @@ describe("browser feature lifecycle", () => {
           relay.socket.destroy();
         }
       };
-      participant.start("session-3");
+      const originalTurn = participant.start("session-3");
       const firstWindow = await listWindow(freshFile);
       expect(firstWindow).toBeTypeOf("string");
       // Resuming the same ACP session creates a fresh transport grant, but the
@@ -290,6 +297,7 @@ describe("browser feature lifecycle", () => {
       ).NUWAX_BROWSER_SESSION!;
       expect(fs.existsSync(freshFile)).toBe(false);
       participant.start("session-3");
+      participant.finish("session-3", originalTurn);
       expect(await listWindow(resumedFile)).toBe(firstWindow);
       participant.destroy();
       expect(fs.existsSync(resumedFile)).toBe(false);
@@ -327,7 +335,7 @@ describe("browser feature lifecycle", () => {
         const reopenedServers: Parameters<AgentSessionParticipant["prepare"]>[0] = [];
         other.prepare(reopenedServers).bind("session-3");
         expect(reopenedServers).toHaveLength(1);
-        expect(other.start("session-3")).toBe(1);
+        expect(other.start("session-3")).toBe(2);
       } finally {
         activeRelay.socket.destroy();
       }
