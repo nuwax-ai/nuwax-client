@@ -77,6 +77,7 @@ import { redactStringForLog } from "../services/utils/logRedact";
 import { getConfiguredPorts } from "../services/startupPorts";
 import { probeServerHost } from "../services/serverHostProbe";
 import { restartApplication } from "../services/restartApplication";
+import { requestSessionValidation } from "./sessionValidationRequest";
 
 import {
   initializeCommercialAuth,
@@ -709,11 +710,20 @@ export function registerNuwaxBridgeHandlers(ctx: HandlerContext): void {
     // renderer-supplied identity. A different account invalidates device keys.
     let account: NonNullable<ReturnType<typeof resolveCommercialAccount>>;
     try {
-      const response = await net.fetch(`${businessOrigin}/api/user/getLoginInfo`, {
-        method: "GET", redirect: "error", credentials: "omit",
-        headers: { ...nativeTicketHeaders(ticket), "x-client-type": "nuwax" },
-      });
+      const result = await requestSessionValidation(
+        (signal) => net.fetch(`${businessOrigin}/api/user/getLoginInfo`, {
+          method: "GET", redirect: "error", credentials: "omit", signal,
+          headers: { ...nativeTicketHeaders(ticket!), "x-client-type": "nuwax" },
+        }),
+        () => generation === authGeneration && businessOrigin === currentBusinessOrigin() &&
+          ticket === currentTicket() && requestEpoch === ticketEpoch() && isCurrentDocument(event),
+        (details) => log.warn("[NuwaxBridge] session validation retry", details),
+      );
+      if (!result) return false;
+      const { response } = result;
       await mirrorNativeResponseTicket(response, businessOrigin, requestEpoch);
+      if (generation !== authGeneration || businessOrigin !== currentBusinessOrigin() ||
+          !isCurrentDocument(event) || (requestEpoch !== ticketEpoch() && currentTicket())) return false;
       if (response.status === 401) {
         emitRegistrationTrace({ stage: "sync-session-validation-failed", origin: businessOrigin, status: 401 });
         await expire("http-401", response.status);
@@ -725,12 +735,12 @@ export function registerNuwaxBridgeHandlers(ctx: HandlerContext): void {
         await expire("missing-ticket-after-response", response.status);
         return false;
       }
-      const payload = await response.json();
+      const payload = result.payload as { code?: string; data?: unknown } | null;
       const resolvedAccount = resolveCommercialAccount(payload?.data);
       if (!response.ok || payload?.code !== "0000" || !resolvedAccount) {
         emitRegistrationTrace({ stage: "sync-session-validation-failed", origin: businessOrigin,
           status: response.status, code: registrationTraceCode(payload?.code) });
-        if (["4010", "4011"].includes(payload?.code)) {
+        if (payload?.code === "4010" || payload?.code === "4011") {
           await expire("business-code", response.status, payload.code);
           return false;
         }
