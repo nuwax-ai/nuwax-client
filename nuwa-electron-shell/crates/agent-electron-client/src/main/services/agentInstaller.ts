@@ -14,6 +14,7 @@ import * as crypto from "crypto";
 import * as https from "https";
 import * as http from "http";
 import { execFile, execFileSync } from "child_process";
+import { pipeline } from "node:stream";
 import { promisify } from "util";
 import AdmZip from "adm-zip";
 import log from "electron-log";
@@ -40,6 +41,8 @@ const execFileAsync = promisify(execFile);
 const ACP_AGENT_DIR_NAME = "acp-agent";
 const REGISTRY_FILE = "registry.json";
 const CACHE_DIR = "cache";
+const DOWNLOAD_WORK_PREFIX = ".install-";
+const ABANDONED_DOWNLOAD_AGE_MS = 60 * 60 * 1000;
 const BIN_DIR = "bin";
 const LIB_DIR = "lib";
 
@@ -94,6 +97,55 @@ function getAgentBinDir(): string {
 /** 获取下载缓存目录 */
 function getCacheDir(): string {
   return path.join(getAgentInstallDir(), CACHE_DIR);
+}
+
+function processMayBeRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
+function insideDirectory(directory: string, target: string): boolean {
+  const relative = path.relative(directory, target);
+  return relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative);
+}
+
+/** Clear historical downloads and abandoned scratch without touching installed versions. */
+export async function pruneAgentDownloadCache(): Promise<number> {
+  const cache = getCacheDir();
+  let entries: fs.Dirent[];
+  try {
+    if (!(await fs.promises.lstat(getAgentInstallDir())).isDirectory() ||
+        !(await fs.promises.lstat(cache)).isDirectory()) return 0;
+    entries = await fs.promises.readdir(cache, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    throw error;
+  }
+  const installedPaths = [...readRegistry(true).values()].flat().map((agent) => agent.binary_path);
+  if (installedPaths.some((installed) => typeof installed !== "string" || !path.isAbsolute(installed))) return 0;
+  let removed = 0;
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const directory = path.join(cache, entry.name);
+    if (installedPaths.some((installed) => insideDirectory(directory, installed) || insideDirectory(installed, directory))) continue;
+    try {
+      const stats = await fs.promises.lstat(directory);
+      if (!stats.isDirectory()) continue;
+      if (entry.name.startsWith(".")) {
+        const pending = /^\.install-([1-9]\d*)-[A-Za-z0-9]{6}$/.exec(entry.name);
+        if (!pending || processMayBeRunning(Number(pending[1])) || Date.now() - stats.mtimeMs < ABANDONED_DOWNLOAD_AGE_MS) continue;
+      }
+      await fs.promises.rm(directory, { recursive: true });
+      removed++;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") log.warn("[AgentInstaller] Could not clean cached download:", directory, error);
+    }
+  }
+  return removed;
 }
 
 /**
@@ -219,7 +271,7 @@ interface AgentManifest {
 }
 
 /** 读取注册表 */
-function readRegistry(): Map<string, AgentManifest[]> {
+function readRegistry(strict = false): Map<string, AgentManifest[]> {
   const registryPath = getAgentRegistryPath();
   const result = new Map<string, AgentManifest[]>();
 
@@ -237,6 +289,7 @@ function readRegistry(): Map<string, AgentManifest[]> {
       result.set(manifest.agent_id, existing);
     }
   } catch (e) {
+    if (strict) throw e;
     log.error(`[AgentInstaller] Failed to read registry: ${e}`);
   }
 
@@ -300,7 +353,6 @@ export interface InspectDownloadedArtifactOptions {
 interface DownloadResult {
   filePath: string;
   fileSize: number;
-  fromCache: boolean;
 }
 
 function readFileHead(filePath: string, maxBytes = INSPECT_HEAD_BYTES): Buffer {
@@ -478,37 +530,9 @@ export function inspectDownloadedArtifact(
   }
 }
 
-/** 下载文件到缓存目录 */
-async function downloadToCache(
-  agentId: string,
-  version: string,
-  url: string,
-): Promise<DownloadResult> {
-  const cacheDir = path.join(getCacheDir(), agentId, normalizeVersion(version));
-  fs.mkdirSync(cacheDir, { recursive: true });
-
-  // 从 URL 提取文件名
-  const urlPath = new URL(url).pathname;
-  const fileName = path.basename(urlPath) || `${agentId}-${version}`;
-  const filePath = path.join(cacheDir, fileName);
-
-  // 检查缓存（校验内容，坏缓存删除后重下）
-  if (fs.existsSync(filePath) && fs.statSync(filePath).size > 0) {
-    try {
-      inspectDownloadedArtifact(filePath, {
-        url,
-        expectedArchive: inferExpectedArchiveFromUrl(url),
-      });
-      log.info(`[AgentInstaller] Using cached file: ${filePath}`);
-      return {
-        filePath,
-        fileSize: fs.statSync(filePath).size,
-        fromCache: true,
-      };
-    } catch (e) {
-      log.warn(`[AgentInstaller] Invalid cached file, re-downloading: ${e}`);
-    }
-  }
+/** Downloads and extracted files belong to the current installation only. */
+async function downloadAgentPackage(workDir: string, url: string): Promise<DownloadResult> {
+  const filePath = path.join(workDir, "package");
 
   // 下载（带重试）
   let lastError: Error | null = null;
@@ -518,7 +542,7 @@ async function downloadToCache(
         `[AgentInstaller] Downloading: ${url} (attempt ${attempt}/${DOWNLOAD_MAX_RETRIES})`,
       );
       const fileSize = await downloadFile(url, filePath);
-      return { filePath, fileSize, fromCache: false };
+      return { filePath, fileSize };
     } catch (e) {
       lastError = e as Error;
       log.warn(`[AgentInstaller] Download attempt ${attempt} failed: ${e}`);
@@ -547,11 +571,8 @@ function downloadFile(
 ): Promise<number> {
   return new Promise((resolve, reject) => {
     const client = url.startsWith("https") ? https : http;
-    const timeout = setTimeout(() => {
-      reject(new Error("Download timeout"));
-    }, DOWNLOAD_TIMEOUT_MS);
-
-    client
+    let streaming = false;
+    const request = client
       .get(url, (res) => {
         // 处理重定向
         if (
@@ -561,6 +582,7 @@ function downloadFile(
           res.headers.location
         ) {
           clearTimeout(timeout);
+          res.resume();
           if (redirectCount >= MAX_REDIRECTS) {
             reject(new Error(`Too many redirects (max ${MAX_REDIRECTS})`));
             return;
@@ -573,6 +595,7 @@ function downloadFile(
 
         if (res.statusCode !== 200) {
           clearTimeout(timeout);
+          res.resume();
           reject(new Error(`HTTP ${res.statusCode}: ${res.statusMessage}`));
           return;
         }
@@ -591,34 +614,27 @@ function downloadFile(
           fileSize += chunk.length;
         });
 
-        res.pipe(fileStream);
-
-        fileStream.on("finish", () => {
+        streaming = true;
+        pipeline(res, fileStream, (error) => {
           clearTimeout(timeout);
-          fileStream.close(() => {
-            try {
-              inspectDownloadedArtifact(destPath, {
-                url,
-                contentType,
-                expectedArchive: inferExpectedArchiveFromUrl(url),
-              });
-              resolve(fileSize);
-            } catch (err) {
-              reject(err);
-            }
-          });
-        });
-
-        fileStream.on("error", (err) => {
-          clearTimeout(timeout);
-          fs.unlinkSync(destPath);
-          reject(err);
+          if (error) {
+            safeUnlink(destPath);
+            reject(error);
+            return;
+          }
+          try {
+            inspectDownloadedArtifact(destPath, { url, contentType, expectedArchive: inferExpectedArchiveFromUrl(url) });
+            resolve(fileSize);
+          } catch (err) {
+            reject(err);
+          }
         });
       })
       .on("error", (err) => {
         clearTimeout(timeout);
-        reject(err);
+        if (!streaming) reject(err);
       });
+    const timeout = setTimeout(() => request.destroy(new Error("Download timeout")), DOWNLOAD_TIMEOUT_MS);
   });
 }
 
@@ -820,7 +836,7 @@ export async function installFromUrl(
   ensureDirectories();
 
   const { agent, platforms, force } = request;
-  const { agent_id, command, args = [], version } = agent;
+  const { agent_id, command, version } = agent;
 
   // 1. 验证参数
   if (!agent_id?.trim()) {
@@ -877,12 +893,25 @@ export async function installFromUrl(
     `[AgentInstaller] Matched platform: ${platformKey}, url: ${platformEntry.url}`,
   );
 
-  // 4. 下载
-  const downloadResult = await downloadToCache(
-    agent_id,
-    normalizedVersion,
-    platformEntry.url,
-  );
+  const workDir = await fs.promises.mkdtemp(path.join(getCacheDir(), DOWNLOAD_WORK_PREFIX + process.pid + "-"));
+  try {
+    return await installDownloadedAgent(agent, normalizedVersion, platformKey, platformEntry, workDir, t0);
+  } finally {
+    try { await fs.promises.rm(workDir, { recursive: true, force: true }); }
+    catch (error) { log.warn("[AgentInstaller] Could not clean installation download:", error); }
+  }
+}
+
+async function installDownloadedAgent(
+  agent: InstallFromUrlRequest["agent"],
+  normalizedVersion: string,
+  platformKey: string,
+  platformEntry: PlatformEntry,
+  workDir: string,
+  t0: number,
+): Promise<InstallAgentResponse> {
+  const { agent_id, command, args = [] } = agent;
+  const downloadResult = await downloadAgentPackage(workDir, platformEntry.url);
 
   // 5. SHA-256 校验
   if (platformEntry.sha256) {
@@ -910,12 +939,7 @@ export async function installFromUrl(
     fs.chmodSync(targetBinaryPath, 0o755);
   } else {
     // 压缩包：解压到临时目录
-    const tmpExtractDir = path.join(
-      getCacheDir(),
-      agent_id,
-      normalizedVersion,
-      "_extract",
-    );
+    const tmpExtractDir = path.join(workDir, "_extract");
     const extractedFiles = await extractArchive(
       downloadResult.filePath,
       fileType,
@@ -960,9 +984,6 @@ export async function installFromUrl(
         }
       }
     }
-
-    // 清理临时解压目录
-    fs.rmSync(tmpExtractDir, { recursive: true, force: true });
   }
 
   // 7. 创建/更新符号链接到全局 bin 目录（系统命令跳过）
@@ -1009,6 +1030,7 @@ export async function installFromUrl(
     installed_at: Math.floor(Date.now() / 1000),
   };
 
+  const registry = readRegistry();
   const existingManifests = registry.get(agent_id) || [];
   // 移除同版本的旧记录
   const filtered = existingManifests.filter(

@@ -1,4 +1,5 @@
-import { APP_NAME_IDENTIFIER } from "@shared/constants";
+import { APP_NAME_IDENTIFIER, DEPS_SYNC_TIMEOUT } from "@shared/constants";
+import * as path from "node:path";
 import log from "electron-log";
 import { app, BrowserWindow } from "electron";
 import { getDb, readSetting } from "../db";
@@ -8,7 +9,10 @@ import {
   DEFAULT_MCP_PROXY_CONFIG,
 } from "../services/packages/mcp";
 import { getConfiguredPorts } from "../services/startupPorts";
-import { DEPS_SYNC_TIMEOUT } from "@shared/constants";
+import { getHarnessAcpBundledDir } from "../services/system/binaryLocator";
+import { pruneOldHarnessCacheVersions, pruneWindowsHarnessBundles } from "../services/system/harnessCacheMaintenance";
+import { pruneAgentDownloadCache } from "../services/agentInstaller";
+import { pruneOldPnpmStores } from "../services/system/pnpmStoreMaintenance";
 
 /** 依赖同步是否正在进行 */
 let _depsSyncInProgress = false;
@@ -16,7 +20,28 @@ export function isDepsSyncInProgress(): boolean {
   return _depsSyncInProgress;
 }
 
+function reportRemovedVersions(label: string, task: Promise<string[]>): void {
+  void task.then((removed) => {
+    if (removed.length > 0) log.info(label + " Removed: " + removed.join(", "));
+  }).catch((error) => log.warn(label + " Maintenance skipped:", error));
+}
+
 export async function runStartupTasks(): Promise<void> {
+  const isCommercial = APP_NAME_IDENTIFIER === "nuwax";
+  if (isCommercial) {
+    void pruneAgentDownloadCache().then((removed) => {
+      if (removed > 0) log.info("[AgentInstaller] Removed historical download directories:", removed);
+    }).catch((error) => log.warn("[AgentInstaller] Download cache maintenance skipped:", error));
+  }
+  if (isCommercial && app.isPackaged) {
+    const adapter = getHarnessAcpBundledDir();
+    if (adapter) {
+      if (process.platform === "win32") reportRemovedVersions("[InstalledHarness]", pruneWindowsHarnessBundles(adapter));
+      const cache = path.join(app.getPath("home"), ".nuwax-harness-cache");
+      reportRemovedVersions("[HarnessCache]", pruneOldHarnessCacheVersions(cache, adapter));
+    }
+  }
+
   // 网关是未登录也必需的页面宿主，不再依赖 ComputerServer 的业务启动链。
   try {
     const { refreshLoopbackGateway } =
@@ -125,7 +150,13 @@ export async function runStartupTasks(): Promise<void> {
   }
 
   setImmediate(async () => {
-    if (!needsSync) return;
+    const maintainPnpm = () => {
+      if (isCommercial) reportRemovedVersions("[PnpmStore]", pruneOldPnpmStores());
+    };
+    if (!needsSync) {
+      maintainPnpm();
+      return;
+    }
     try {
       try {
         let syncTimer: ReturnType<typeof setTimeout>;
@@ -145,6 +176,7 @@ export async function runStartupTasks(): Promise<void> {
         ]).finally(() => clearTimeout(syncTimer!));
         if (updated.length > 0)
           log.info("[Init] Init dependencies synced:", updated);
+        maintainPnpm();
       } finally {
         _depsSyncInProgress = false;
         // 通知所有渲染进程依赖同步完成，重新检测
