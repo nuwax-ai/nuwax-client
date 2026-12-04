@@ -18,6 +18,49 @@ test('space check is before app shutdown, preservation and the vendor uninstall'
   assert.match(source, /UAC_IsInnerInstance[\s\S]*?customCheckAppRunning/);
 });
 
+test('the installer reads the Windows process token user SID', t => {
+  const sdk = process.env.NUWAX_TEST_NSIS_ROOT ?? path.join(os.homedir(), 'Library/Caches/electron-builder/nsis/nsis-3.0.4.1');
+  const compiler = path.join(sdk, process.platform === 'win32' ? 'Bin/makensis.exe' : 'mac/makensis');
+  if (!fs.existsSync(compiler)) return t.skip('Requires cached NSIS SDK');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nuwax-install-sid-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const source = fs.readFileSync(path.join(build, 'installer.nsh'), 'utf8');
+  const readSid = source.match(/^    Function nuwaxReadProcessUserSid\n[\s\S]*?^    FunctionEnd/m)?.[0];
+  assert.ok(readSid);
+  const input = path.join(dir, 'sid.nsi');
+  const fixture = path.join(dir, 'sid.exe');
+  fs.writeFileSync(input, `Unicode true
+Name "Installer SID fixture"
+RequestExecutionLevel user
+SilentInstall silent
+OutFile "${fixture}"
+!include LogicLib.nsh
+${readSid}
+Section
+  Call nuwaxReadProcessUserSid
+  Pop $0
+  FileOpen $1 "$EXEDIR\\sid.txt" w
+  FileWrite $1 "$0"
+  FileClose $1
+SectionEnd
+`);
+  execFileSync(compiler, ['-V2', input], { env: { ...process.env, NSISDIR: sdk }, stdio: 'pipe' });
+  if (process.env.NUWAX_SID_FIXTURE) {
+    assert.ok(path.isAbsolute(process.env.NUWAX_SID_FIXTURE));
+    fs.copyFileSync(fixture, process.env.NUWAX_SID_FIXTURE, fs.constants.COPYFILE_EXCL);
+  }
+  if (process.platform === 'win32') {
+    const ps = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const expected = execFileSync(ps, ['-NoProfile', '-NonInteractive', '-Command',
+      '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value'], { encoding: 'utf8', timeout: 30_000 }).trim();
+    assert.match(expected, /^S-\d+(?:-\d+)+$/);
+    execFileSync(fixture, { timeout: 30_000 });
+    assert.equal(fs.readFileSync(path.join(dir, 'sid.txt'), 'utf8'), expected);
+  } else {
+    t.diagnostic('Compiled the native SID probe. Windows is required to execute it.');
+  }
+});
+
 test('pinned vendor installer and uninstaller compile with the complete commercial overlay', async t => {
   const nsis = process.env.NUWAX_TEST_NSIS_ROOT ?? path.join(os.homedir(), 'Library/Caches/electron-builder/nsis/nsis-3.0.4.1');
   const compiler = path.join(nsis, process.platform === 'win32' ? 'Bin/makensis.exe' : 'mac/makensis');
