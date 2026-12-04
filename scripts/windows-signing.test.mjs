@@ -74,6 +74,23 @@ test('uninstaller must use signed payload hashes and retain the product/data bou
   assert.throws(() => signing.verifyUninstallInventory({ ...inventory, files: ['Nuwax.exe'] }, original, application), /incomplete/);
   assert.throws(() => signing.verifyUninstallInventory({ ...inventory, fileHashes: { ...inventory.fileHashes, 'Nuwax.exe': 'unsigned-main' } }, original, application), /Stale uninstall hash/);
 });
+test('installer and uninstaller inventories must match and bind the signed application', () => fixture((dir, write) => {
+  const name = '$PLUGINSDIR/uninstall-payload.json';
+  const original = { schemaVersion: 1, executable: 'Nuwax.exe', dataDirectoryName: '.nuwax', appDataName: 'Nuwax', updaterCacheName: 'nuwax-updater', directories: ['resources'] };
+  const application = { 'Nuwax.exe': { sha256: 'signed-main' } };
+  const inventory = { ...original, files: ['Nuwax.exe'], fileHashes: { 'Nuwax.exe': 'signed-main' } };
+  write(`outer/${name}`, JSON.stringify(inventory)); write(`inner/${name}`, JSON.stringify(inventory)); write('outer/other.txt', 'unchanged');
+  const baseline = signing.inventory(path.join(dir, 'outer'));
+  baseline[name].sha256 = 'a'.repeat(64);
+  const verify = () => signing.verifyInstallerInventory(path.join(dir, 'outer'), path.join(dir, 'inner'), baseline, original, application);
+  assert.equal(verify().original, 'a'.repeat(64));
+  write(`outer/${name}`, JSON.stringify({ ...inventory, dataDirectoryName: '.other' }));
+  assert.throws(verify, /inventory differ/);
+  write(`inner/${name}`, JSON.stringify({ ...inventory, dataDirectoryName: '.other' }));
+  assert.throws(verify, /ownership/);
+  write(`outer/${name}`, JSON.stringify(inventory)); write(`inner/${name}`, JSON.stringify(inventory));
+  write('outer/other.txt', 'changed'); assert.throws(verify, /Payload bytes/);
+}));
 test('installer recipe paths cannot escape the isolated signing project', () => {
   signer.safeRecipePath('build/installer.nsh'); signer.safeRecipePath('scripts/build/uninstall-payload.cjs');
   for (const name of ['../package.json', 'build/../../outside.ps1', '/absolute.ps1', 'build/tool.exe']) assert.throws(() => signer.safeRecipePath(name));

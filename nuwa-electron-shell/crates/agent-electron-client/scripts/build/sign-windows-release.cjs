@@ -152,7 +152,7 @@ async function main(args = process.argv.slice(2)) {
     fs.copyFileSync(await repackage(input, unsigned, work, tool), installer);
   }
   // Upload-only is subject to the same actual-package verification as signing.
-  const report = signing.verifyPackage(installer, input, { verifySignatures: files => signFiles(files, { work, tool, verifyOnly: true,
+  const report = signing.verifyPackage(installer, input, { unsignedInstaller: path.join(work, 'unsigned', `Nuwax-Setup-${version}-unsigned.exe`), verifySignatures: files => signFiles(files, { work, tool, verifyOnly: true,
     force: files.filter(file => ['Nuwax.exe', 'Uninstall Nuwax.exe', path.basename(installer)].includes(path.basename(file))) }) });
   report.inputSha256 = bundle.sha256;
   const reportFile = path.join(signed, signing.REPORT_NAME); fs.writeFileSync(reportFile, JSON.stringify(report, null, 2) + '\n');
@@ -160,9 +160,8 @@ async function main(args = process.argv.slice(2)) {
     execute(gh, ['release', 'upload', tag, installer, reportFile, '--clobber', '--repo', repo]);
     // Keep CI inputs until both verified outputs are uploaded successfully.
     const assets = JSON.parse(execute(gh, ['release', 'view', tag, '--json', 'assets', '--repo', repo], { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' })).assets;
-    for (const name of [`Nuwax-Setup-${version}-unsigned.exe`, `Nuwax-Setup-${version}-unsigned.exe.blockmap`]) {
-      if (assets.some(asset => asset.name === name)) execute(gh, ['release', 'delete-asset', tag, name, '--yes', '--repo', repo]);
-    }
+    assert(assets.some(asset => asset.name === path.basename(installer)) && assets.some(asset => asset.name === signing.REPORT_NAME), 'Signed package or verification report missing after upload');
+    // Keep the CI unsigned reference available for independent sync verification.
   }
   console.log(JSON.stringify(report));
 }

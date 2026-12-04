@@ -77,3 +77,37 @@ test('unknown NSIS layouts fail before accepting a source proof', () => fixture(
   const file=path.join(dir,'setup.exe'), bytes=installer();bytes[512+4]^=1;fs.writeFileSync(file,bytes);
   assert.throws(()=>nsis.nsisIdentity(file,{payloads:{},applicationSize:1024}),/Missing NSIS/);
 }));
+
+function localizedDetails(swapped = false) {
+  const stub = Buffer.alloc(1024); stub.write('MZ'); stub.writeUInt32LE(64,60); stub.write('PE\0\0',64);
+  stub.writeUInt16LE(0x14c,68); stub.writeUInt16LE(1,70); stub.writeUInt16LE(224,84); stub.writeUInt16LE(0x10b,88);
+  stub.writeUInt32LE(0x1000,88+96+16);
+  const sec=312; stub.write('.rsrc',sec); stub.writeUInt32LE(512,sec+8); stub.writeUInt32LE(0x1000,sec+12);
+  stub.writeUInt32LE(512,sec+16); stub.writeUInt32LE(512,sec+20); stub.writeUInt32LE(0x40000040,sec+36);
+  const base=512;
+  const dir=(off,entries)=>{stub.writeUInt16LE(entries.length,base+off+14);entries.forEach(([k,v],i)=>{stub.writeUInt32LE(k,base+off+16+i*8);stub.writeUInt32LE(v>>>0,base+off+20+i*8);});};
+  dir(0,[[5,0x80000020]]);dir(0x20,[[103,0x80000040],[203,0x80000060]]);
+  dir(0x40,[[1033,0x80]]);dir(0x60,[[1033,0x90]]);
+  stub.writeUInt32LE(0x10c0,base+0x80);stub.writeUInt32LE(4,base+0x84);
+  stub.writeUInt32LE(0x10c8,base+0x90);stub.writeUInt32LE(4,base+0x94);
+  stub.write(swapped?'BBBB':'AAAA',base+0xc0);stub.write(swapped?'AAAA':'BBBB',base+0xc8);
+  const header=Buffer.alloc(216),strings=108,languages=180;
+  Buffer.from(swapped?'dog\0cat\0':'cat\0dog\0','utf16le').copy(header,strings+2);
+  const row=(pos,lang,dialog,index)=>{header.writeUInt16LE(lang,pos);header.writeInt32LE(dialog,pos+2);header.writeInt32LE(index,pos+10);};
+  row(180,1033,swapped?100:0,swapped?5:1);row(198,2052,swapped?0:100,swapped?1:5);
+  return {stub,header,entries:80,count:1,strings,languages,langCount:2,languageEnd:216};
+}
+test('localized NSIS comparison accepts reordered resources while rejecting changed behavior', () => {
+  const original=localizedDetails(), equivalent=localizedDetails(true);
+  nsis.assertNsisSemantics(original,equivalent);
+  const changedInstruction=localizedDetails(true);changedInstruction.header.writeInt32LE(9,84);
+  assert.throws(()=>nsis.assertNsisSemantics(original,changedInstruction),/non-language/);
+  const changedText=localizedDetails(true);changedText.header.writeUInt16LE('X'.charCodeAt(0),110);
+  assert.throws(()=>nsis.assertNsisSemantics(original,changedText),/language strings/);
+  const changedDialog=localizedDetails(true);changedDialog.stub.write('EVIL',512+0xc8);
+  assert.throws(()=>nsis.assertNsisSemantics(original,changedDialog),/resource differs/);
+  const changedCode=localizedDetails(true);changedCode.stub[400]=1;
+  assert.throws(()=>nsis.assertNsisSemantics(original,changedCode),/native stub/);
+  const left=localizedDetails(),right=localizedDetails(true);left.header.writeInt32LE(1,84);right.header.writeInt32LE(1,84);
+  assert.throws(()=>nsis.assertNsisSemantics(left,right),/direct string differs/);
+});

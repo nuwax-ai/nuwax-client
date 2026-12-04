@@ -8,7 +8,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
-const { nsisIdentity } = require('./nsis-provenance.cjs');
+const { nsisIdentity, assertNsisSemantics } = require('./nsis-provenance.cjs');
 const BUILDER_VERSION = '25.1.8';
 const INPUT_NAME = 'windows-signing-input.json';
 const REPORT_NAME = 'windows-signing-verification.json';
@@ -120,14 +120,15 @@ function unpack(installer, directory, tool = archiveTool()) {
   fs.unlinkSync(path.join(outer, archives[0]));
   return { outer, app, uninstall, applicationArchiveSha256, useZip: archives[0].endsWith('.zip') };
 }
-function compiledPrograms(installer, extracted, application, installerFiles, uninstallerFiles) {
+function compiledPrograms(installer, extracted, application, installerFiles, uninstallerFiles, installerInventory, details = {}) {
   const uninstaller = path.join(extracted.outer, 'Uninstall Nuwax.exe');
   return {
     installer: nsisIdentity(installer, { payloads: installerFiles,
-      special: [[extracted.applicationArchiveSha256, 'application-archive'], [hashFile(uninstaller), 'uninstaller']],
-      applicationSize: Object.values(application).reduce((total, file) => total + file.size, 0) }),
+      special: [[extracted.applicationArchiveSha256, 'application-archive'], [hashFile(uninstaller), 'uninstaller'],
+        ...(installerInventory ? [[installerInventory.actual, `bytes:${installerInventory.original}`]] : [])],
+      applicationSize: Object.values(application).reduce((total, file) => total + file.size, 0), details: details.installer }),
     uninstaller: nsisIdentity(uninstaller, { payloads: uninstallerFiles,
-      special: [[hashFile(path.join(extracted.uninstall, '$PLUGINSDIR/uninstall-payload.json')), 'uninstall-inventory']] }),
+      special: [[hashFile(path.join(extracted.uninstall, '$PLUGINSDIR/uninstall-payload.json')), 'uninstall-inventory']], details: details.uninstaller }),
   };
 }
 function recordInput({ installer, project, source, tag, output }) {
@@ -168,18 +169,55 @@ function verifyUninstallInventory(actual, original, application) {
   assert.deepEqual(Object.keys(actual.fileHashes).sort(), Object.keys(application).sort(), 'Uninstall hash list is incomplete');
   for (const [name, value] of Object.entries(application)) assert.equal(actual.fileHashes[name], value.sha256, `Stale uninstall hash: ${name}`);
 }
-function verifyPackage(installer, input, { verifySignatures, directory } = {}) {
+function verifyInstallerInventory(outer, uninstall, baseline, original, application) {
+  const name = '$PLUGINSDIR/uninstall-payload.json';
+  const previous = baseline[name];
+  assert(previous && /^[a-f0-9]{64}$/.test(previous.sha256), 'CI installer lacks uninstall inventory');
+  const installerInventory = path.join(outer, name), uninstallerInventory = path.join(uninstall, name);
+  const actual = hashFile(installerInventory);
+  assert.equal(actual, hashFile(uninstallerInventory), 'Installer and uninstaller inventory differ');
+  verifyUninstallInventory(JSON.parse(fs.readFileSync(installerInventory)), original, application);
+  const { [name]: ignored, ...otherFiles } = baseline;
+  const files = verifyTree(outer, otherFiles, { exclude: ['Uninstall Nuwax.exe', name] });
+  return { files, actual, original: previous.sha256 };
+}
+function verifyPackage(installer, input, { verifySignatures, directory, unsignedInstaller } = {}) {
   const temporary = directory ?? fs.mkdtempSync(path.join(os.tmpdir(), 'nuwax-signing-verify-'));
   try {
     const extracted = unpack(installer, temporary);
     const application = verifyTree(extracted.app, input.application, { resourceDigests: true });
-    const installerFiles = verifyTree(extracted.outer, input.installer, { exclude: ['Uninstall Nuwax.exe'] });
+    const installerInventory = verifyInstallerInventory(extracted.outer, extracted.uninstall, input.installer, input.uninstallOwnership, application);
+    const installerFiles = installerInventory.files;
     const uninstallerFiles = verifyTree(extracted.uninstall, input.uninstaller, { exclude: ['$PLUGINSDIR/uninstall-payload.json'] });
     const inventoryFile = JSON.parse(fs.readFileSync(path.join(extracted.uninstall, '$PLUGINSDIR/uninstall-payload.json')));
     verifyUninstallInventory(inventoryFile, input.uninstallOwnership, application);
     assert(input.compiledPrograms, 'CI input lacks compiled NSIS source proof; rebuild signing inputs');
-    assert.deepEqual(compiledPrograms(installer, extracted, application, installerFiles, uninstallerFiles), input.compiledPrograms,
-      'Compiled NSIS installer/uninstaller logic differs from CI');
+    const signedDetails = { installer: {}, uninstaller: {} };
+    const programs = compiledPrograms(installer, extracted, application, installerFiles, uninstallerFiles, installerInventory, signedDetails);
+    let compiledNsisComparison = 'byte-identity';
+    try { assert.deepEqual(programs, input.compiledPrograms); }
+    catch {
+      // The CI-pinned unsigned package is independently verified before it is
+      // used as the baseline for a semantic comparison of localized resources.
+      assert(unsignedInstaller && hashFile(unsignedInstaller) === input.unsignedSha256, 'CI unsigned installer required for localized NSIS comparison');
+      const originalDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nuwax-original-nsis-'));
+      try {
+        const original = unpack(unsignedInstaller, originalDir);
+        const oldApplication = verifyTree(original.app, input.application, { requireSignatures: false });
+        const oldInstaller = verifyTree(original.outer, input.installer, { exclude: ['Uninstall Nuwax.exe'], requireSignatures: false });
+        const oldUninstaller = verifyTree(original.uninstall, input.uninstaller, { exclude: ['$PLUGINSDIR/uninstall-payload.json'], requireSignatures: false });
+        verifyUninstallInventory(JSON.parse(fs.readFileSync(path.join(original.uninstall, '$PLUGINSDIR/uninstall-payload.json'))), input.uninstallOwnership, oldApplication);
+        const originalDetails = { installer: {}, uninstaller: {} };
+        const oldPrograms = compiledPrograms(unsignedInstaller, original, oldApplication, oldInstaller, oldUninstaller, undefined, originalDetails);
+        assert.deepEqual(oldPrograms, input.compiledPrograms, 'CI unsigned NSIS proof differs from signing input');
+        for (const name of ['installer', 'uninstaller']) {
+          assert.equal(programs[name].flags, oldPrograms[name].flags, 'NSIS flags differ');
+          assert.deepEqual(programs[name].references, oldPrograms[name].references, 'NSIS payload references differ');
+          assertNsisSemantics(originalDetails[name], signedDetails[name]);
+        }
+        compiledNsisComparison = 'localized-semantic-equivalence';
+      } finally { fs.rmSync(originalDir, { recursive: true, force: true }); }
+    }
     const own = [installer, path.join(extracted.outer, 'Uninstall Nuwax.exe'), path.join(extracted.app, 'Nuwax.exe')];
     for (const file of own) assert(peIdentity(fs.readFileSync(file))?.certificateSize > 0, 'Missing installer/application signature');
     const code = own.concat(...[extracted.app, extracted.outer, extracted.uninstall].map(folder => filesIn(folder).filter(name => {
@@ -191,11 +229,11 @@ function verifyPackage(installer, input, { verifySignatures, directory } = {}) {
     if (verifySignatures) verifySignatures([...new Set(code)], { changedPEs: [...new Set(changedPEs)] });
     return { schemaVersion: 1, tag: input.tag, source: input.source, installerSha256: hashFile(installer),
       unsignedSha256: input.unsignedSha256, verifiedCodeFiles: new Set(code).size, applicationCodeUnchanged: true,
-      uninstallHashesVerified: Object.keys(application).length, compiledNsisUnchanged: true };
+      uninstallHashesVerified: Object.keys(application).length, compiledNsisUnchanged: true, compiledNsisComparison };
   } finally { if (!directory) fs.rmSync(temporary, { recursive: true, force: true }); }
 }
 module.exports = { BUILDER_VERSION, INPUT_NAME, REPORT_NAME, RESOURCE_DIGESTS, hash, hashFile, filesIn, peIdentity,
-  scriptBody, inventory, verifyTree, refreshResourceDigests, archiveTool, unpack, compiledPrograms, recordInput, readInput, verifyUninstallInventory, verifyPackage };
+  scriptBody, inventory, verifyTree, refreshResourceDigests, archiveTool, unpack, compiledPrograms, recordInput, readInput, verifyUninstallInventory, verifyInstallerInventory, verifyPackage };
 if (require.main === module) {
   const [command, tag, output] = process.argv.slice(2);
   assert(command === 'record' && /^(?:electron-)?v\d+\.\d+\.\d+$/.test(tag) && output, 'Expected record <stable-tag> <output-dir>');
