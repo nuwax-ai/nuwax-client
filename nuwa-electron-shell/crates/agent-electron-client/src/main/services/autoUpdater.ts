@@ -1162,7 +1162,7 @@ export async function showUpdateDialogFlow(): Promise<void> {
         title: t("Claw.AutoUpdater.newVersionFound"),
         message: t("Claw.AutoUpdater.versionFound", version),
         detail: t("Claw.AutoUpdater.updateDownloaded"),
-        buttons: [t("Claw.AutoUpdater.installNow"), t("Claw.AutoUpdater.later")],
+        buttons: [t("Claw.About.restartNow"), t("Claw.AutoUpdater.later")],
         defaultId: 0,
         cancelId: 1,
       });
@@ -1180,7 +1180,10 @@ export async function showUpdateDialogFlow(): Promise<void> {
       title: t("Claw.AutoUpdater.newVersionFound"),
       message: t("Claw.AutoUpdater.versionFound", version),
       detail: t("Claw.AutoUpdater.downloadInstallNow"),
-      buttons: [t("Claw.AutoUpdater.downloadNow"), t("Claw.AutoUpdater.later")],
+      buttons: [
+        t(usesOneClickUpdate() ? "Claw.AutoUpdater.downloadNow" : "Claw.About.downloadUpdate"),
+        t("Claw.AutoUpdater.later"),
+      ],
       defaultId: 0,
       cancelId: 1,
     });
@@ -1212,7 +1215,7 @@ export async function showUpdateDialogFlow(): Promise<void> {
       message: t("Claw.AutoUpdater.updateReady"),
       detail: t("Claw.AutoUpdater.installNow"),
       buttons: [
-        t("Claw.AutoUpdater.installNow"),
+        t("Claw.About.restartNow"),
         t("Claw.AutoUpdater.installOnExit"),
       ],
       defaultId: 0,

@@ -427,7 +427,7 @@ export default function AboutPage({ webMeta, appDisplayName = localizedAppName(u
           ),
           control: (
             <Button type="primary" onClick={handleInstall} loading={installing}>
-              {t("Claw.About.installUpdate")}
+              {t("Claw.About.restartNow")}
             </Button>
           ),
         };
