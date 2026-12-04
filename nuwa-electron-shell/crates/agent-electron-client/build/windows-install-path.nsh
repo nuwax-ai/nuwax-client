@@ -396,6 +396,9 @@ Var windowsCommandLineInstallPath
     ${if} $windowsMachinePathStatus != "none"
     ${andif} $windowsCurrentPathStatus == "none"
     ${andifNot} ${isForCurrentUser}
+    !ifndef BUILD_UNINSTALLER
+      ${andif} $nuwaxElevatedPerUser != "1"
+    !endif
       StrCpy $installMode "all"
       SetShellVarContext all
       StrCpy $R0 "$windowsCommandLineInstallPath"
