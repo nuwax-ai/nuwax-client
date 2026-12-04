@@ -509,6 +509,7 @@ const INSTALL_CLEANUP_TIMEOUT_MS = 10_000;
 let markQuitting: (() => void) | null = null;
 /** electron-updater 下载完成的安装包路径（Linux deb 自行安装时使用） */
 let downloadedUpdateFile: string | null = null;
+const supersededUpdateFiles = new Set<string>();
 let downloadedVersion: string | null = null;
 let preparedVersion: string | null = null;
 let channelRevision = 0;
@@ -520,6 +521,7 @@ let installAfterDownload = false;
 type UpdateResult = { success: boolean; error?: string; canceled?: boolean };
 let updateTask: Promise<UpdateResult> | null = null;
 let downloadTask: Promise<UpdateResult> | null = null;
+let deferMacNativeUpdate = false;
 
 function usesOneClickUpdate(): boolean {
   return (
@@ -557,6 +559,31 @@ function showModal(
 function setState(patch: Partial<UpdateState>): void {
   currentState = { ...currentState, ...patch };
   sendStatusToRenderer();
+}
+
+function supersedeDownloadedUpdate(autoUpdater: { autoInstallOnAppQuit: boolean }): void {
+  autoUpdater.autoInstallOnAppQuit = false;
+  if (downloadedUpdateFile) supersededUpdateFiles.add(downloadedUpdateFile);
+  downloadedVersion = null;
+  downloadedUpdateFile = null;
+}
+
+function removeSupersededUpdateFiles(newFile: string | null): void {
+  if (!newFile) return;
+  const paths = process.platform === "win32" ? path.win32 : path.posix;
+  const directory = paths.dirname(newFile);
+  if (!paths.isAbsolute(newFile) || paths.basename(directory) !== "pending") return;
+  for (const oldFile of supersededUpdateFiles) {
+    if (paths.dirname(oldFile) !== directory) continue;
+    supersededUpdateFiles.delete(oldFile);
+    if (oldFile === newFile) continue;
+    void fs.promises.unlink(oldFile).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") {
+        supersededUpdateFiles.add(oldFile);
+        log.warn("[AutoUpdater] Failed to remove superseded update:", error.message);
+      }
+    });
+  }
 }
 
 // ==================== latest.json 更新检查 ====================
@@ -659,7 +686,7 @@ async function doCheckViaLatestJson(
   revision: number,
 ): Promise<UpdateInfo> {
   const { autoUpdater } = loadAutoUpdaterModule();
-  preparedVersion = null;
+  if (currentState.status !== "downloaded") preparedVersion = null;
   autoUpdater.allowPrerelease = updateChannel !== "stable";
   // Versioned generic feeds always expose latest-*.yml. Setting channel enables
   // downgrades in electron-updater, so reset it explicitly after the setter.
@@ -730,6 +757,12 @@ async function doCheckViaLatestJson(
     return { hasUpdate: false, error: msg };
   }
 
+  // 已下载的包仍可安装；只有发现更高版本才替换，避免重复下载或因源回退而降级。
+  if (options.background && currentState.status === "downloaded" && downloadedVersion &&
+      compareVersions(latestJson.version, downloadedVersion) <= 0) {
+    return { hasUpdate: true, version: downloadedVersion };
+  }
+
   const comparison = compareVersions(latestJson.version, app.getVersion());
   const downgrade = comparison < 0 && allowsChannelDowngrade(latestJson.version, updateChannel);
   const hasUpdate = comparison > 0 || downgrade;
@@ -756,8 +789,13 @@ async function doCheckViaLatestJson(
     // 初始化 electron-updater 内部状态，为后续 downloadUpdate() 做准备
     const checked = await autoUpdater.checkForUpdates();
     if (!isCurrentChannel(updateChannel, revision)) return { hasUpdate: false };
+    if (checked?.updateInfo?.version && checked.updateInfo.version !== latestJson.version)
+      throw new Error("Update manifest does not match the selected version");
     if (downgrade && checked?.updateInfo?.version !== latestJson.version)
       throw new Error("Channel switch manifest does not match the selected version");
+    if (downloadedVersion && downloadedVersion !== latestJson.version) {
+      supersedeDownloadedUpdate(autoUpdater);
+    }
     preparedVersion = latestJson.version;
     // electron-updater 的 update-available 事件只保证 version；latest.json 才是
     // 商业发布说明/日期的事实源，因此在检查完成后补回完整元数据。
@@ -931,7 +969,9 @@ export function initAutoUpdater(
     }
     downloadedVersion = info.version;
     downloadedUpdateFile = info.downloadedFile ?? null;
+    removeSupersededUpdateFiles(downloadedUpdateFile);
     autoUpdater.autoInstallOnAppQuit = app.isPackaged && canAutoUpdate() && !isLinuxDebInstall()
+      && !deferMacNativeUpdate
       && !(process.platform === "win32" && usesOneClickUpdate())
       && compareVersions(info.version, app.getVersion()) >= 0;
     setState({
@@ -998,7 +1038,7 @@ export function resolveRecheckIntervalMs(
 /**
  * 后台复检的跳过判定：
  * - checking：已有检查在跑（含手动触发）；
- * - downloading/downloaded：下载中或已待安装，无需再查。
+ * - downloading/installing：下载或安装期间固定目标。
  * available 不跳——允许把版本徽标的元数据刷新到更新的版本。
  */
 export function shouldSkipBackgroundCheck(
@@ -1007,7 +1047,6 @@ export function shouldSkipBackgroundCheck(
   return (
     status === "checking" ||
     status === "downloading" ||
-    status === "downloaded" ||
     status === "installing"
   );
 }
@@ -1117,12 +1156,34 @@ export async function showUpdateDialogFlow(): Promise<void> {
       return;
     }
 
+    if (state.status === "downloaded") {
+      const { response } = await showModal({
+        type: "info",
+        title: t("Claw.AutoUpdater.newVersionFound"),
+        message: t("Claw.AutoUpdater.versionFound", version),
+        detail: t("Claw.AutoUpdater.updateDownloaded"),
+        buttons: [t("Claw.About.updateClient"), t("Claw.AutoUpdater.later")],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (response === 0) {
+        const installed = await installUpdate();
+        if (!installed.success && !installed.canceled && installed.error) {
+          await showModal({ type: "error", title: t("Claw.About.installFailed"), message: installed.error });
+        }
+      }
+      return;
+    }
+
     const { response } = await showModal({
       type: "info",
       title: t("Claw.AutoUpdater.newVersionFound"),
       message: t("Claw.AutoUpdater.versionFound", version),
       detail: t("Claw.AutoUpdater.downloadInstallNow"),
-      buttons: [t("Claw.AutoUpdater.downloadNow"), t("Claw.AutoUpdater.later")],
+      buttons: [
+        t(usesOneClickUpdate() ? "Claw.AutoUpdater.downloadNow" : "Claw.About.downloadUpdate"),
+        t("Claw.AutoUpdater.later"),
+      ],
       defaultId: 0,
       cancelId: 1,
     });
@@ -1154,7 +1215,7 @@ export async function showUpdateDialogFlow(): Promise<void> {
       message: t("Claw.AutoUpdater.updateReady"),
       detail: t("Claw.AutoUpdater.installNow"),
       buttons: [
-        t("Claw.AutoUpdater.installNow"),
+        t("Claw.About.updateClient"),
         t("Claw.AutoUpdater.installOnExit"),
       ],
       defaultId: 0,
@@ -1184,7 +1245,9 @@ export async function checkForUpdates(
   if (
     updateTask ||
     downloadTask ||
-    ["downloading", "downloaded", "installing"].includes(currentState.status)
+    ["downloading", "installing"].includes(currentState.status) ||
+    (currentState.status === "downloaded" &&
+      (!options.background || readSetting(UPDATE_AUTO_DOWNLOAD_SETTING_KEY) !== true))
   ) {
     return {
       hasUpdate: !!currentState.version,
@@ -1233,10 +1296,19 @@ async function doCheckForUpdates(options: CheckOptions, channel: UpdateChannel, 
       }
       const result = await autoUpdater.checkForUpdates();
       if (!isCurrentChannel(channel, revision)) return { hasUpdate: false };
+      if (options.background && currentState.status === "downloaded" && downloadedVersion &&
+          (!result?.updateInfo?.version || !isValidUpdateVersion(result.updateInfo.version) ||
+            !allowsUpdateVersion(channel, result.updateInfo.version) ||
+            compareVersions(result.updateInfo.version, downloadedVersion) <= 0)) {
+        return { hasUpdate: true, version: downloadedVersion };
+      }
       if (result?.updateInfo) {
         const hasUpdate = isValidUpdateVersion(result.updateInfo.version) &&
           allowsUpdateVersion(channel, result.updateInfo.version) &&
           compareVersions(result.updateInfo.version, app.getVersion()) > 0;
+        if (hasUpdate && downloadedVersion && downloadedVersion !== result.updateInfo.version) {
+          supersedeDownloadedUpdate(autoUpdater);
+        }
         setState({
           status: hasUpdate ? "available" : "not-available",
           version: hasUpdate ? result.updateInfo.version : undefined,
@@ -1389,7 +1461,15 @@ async function doDownloadOnlyUpdate(automatic: boolean): Promise<UpdateResult> {
       canAutoUpdate: true,
     });
     const { autoUpdater } = loadAutoUpdaterModule();
-    await autoUpdater.downloadUpdate();
+    // Squirrel.Mac caches its own staged update. Defer staging until the user's
+    // one-click install so a later background download cannot install an older package.
+    deferMacNativeUpdate = automatic && process.platform === "darwin" && usesOneClickUpdate();
+    if (deferMacNativeUpdate) autoUpdater.autoInstallOnAppQuit = false;
+    try {
+      await autoUpdater.downloadUpdate();
+    } finally {
+      deferMacNativeUpdate = false;
+    }
     if (currentState.status === "error") return { success: false, error: currentState.error };
     return { success: true };
   } catch (err: any) {
@@ -1408,6 +1488,8 @@ async function doDownloadOnlyUpdate(automatic: boolean): Promise<UpdateResult> {
  * 退出并安装更新
  */
 export function installUpdate(): Promise<UpdateResult> {
+  // 复检可能正在切换待安装版本，先等其完成再决定安装目标。
+  if (checkTask) return checkTask.then(() => installUpdate());
   return usesOneClickUpdate() ? runOneClickUpdate() : installDownloadedUpdate();
 }
 
