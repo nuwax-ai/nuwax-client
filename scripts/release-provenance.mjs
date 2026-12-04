@@ -267,7 +267,7 @@ function verify([tag, assetsDir, channel = 'stable']) {
       const report = JSON.parse(readFileSync(join(dir, tools.REPORT_NAME)));
       if (report.installerSha256 !== sha256File(signedExe) || report.inputSha256 !== windowsSigning.input.sha256 ||
           report.tag !== tag || JSON.stringify(report.source) !== JSON.stringify(source)) fail('Windows 内层验签记录与安装包或 CI 来源不一致');
-      tools.verifyPackage(signedExe, input, { verifySignatures: (_files, { changedPEs }) => {
+      tools.verifyPackage(signedExe, input, { unsignedInstaller: unsignedExe, verifySignatures: (_files, { changedPEs }) => {
         // Windows verifies every PE/script against its Authenticode trust store.
         // Linux independently verifies every newly signed PE plus both installers;
         // preserved vendor signatures retain their exact CI bytes and Windows check.

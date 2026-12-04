@@ -32,7 +32,7 @@ stable 打包 workflow 匹配 v* 并排除 v*-beta.* / v*-alpha.*；预发布 wo
 
 | 入口 | 正式发布触发 | 成功后的行为 |
 | --- | --- | --- |
-| `release-electron.yml` | tag push `v*`，排除 `v*-beta.*` / `v*-alpha.*` | 校验身份 → 商业/前端/脚本门禁 → 五平台；保留 stable Draft，等待 win-pc 签名与安装验收 |
+| `release-electron.yml` | tag push `v*`，排除 `v*-beta.*` / `v*-alpha.*` | 校验身份 → 商业/前端/脚本门禁 → 五平台。Windows 构建结束即可签名，安装验收前保留 Draft |
 | `release-electron-dev.yml` | tag push `v*-beta.*` / `v*-alpha.*` | 校验身份 → 商业/前端/脚本门禁 → 五平台 → 自动调用同步，公开 prerelease |
 | `sync-electron-to-oss.yml` | Dev / beta 自动调用；stable 或失败续跑手动 dispatch 原 tag | 最新工具与目标源码分别检出，校验签名/来源/哈希，上传版本目录，再事务更新指针与公开 Release |
 | `ci.yml` | main/release 分支 push、对应 PR、发布 workflow 调用 | 社区、商业、前端检查，无正式安装包发布 |

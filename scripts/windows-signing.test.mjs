@@ -35,6 +35,29 @@ test('SimplySign batch recovery keeps verified progress without accepting an uns
   const changed = pe(true); changed[400] ^= 1; write('Nuwax.exe', changed);
   assert.throws(() => signing.verifyTree(dir, baseline, { requireSignatures: false }), /PE code differs/);
 }));
+test('parallel signing gives each file to one worker and waits for every worker on failure', async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'nuwax-sign-workers-'));
+  const starts = [];
+  const main = 'C:/app/Nuwax.exe';
+  try {
+    const job = signer.signInBatches([main, 'C:/app/helper.exe', 'C:/App/HELPER.exe', 'C:/app/runtime.ps1'],
+      { work, tool: 'signtool', force: [main] }, async args => {
+        const plan = JSON.parse(fs.readFileSync(args[args.indexOf('-FilesJson') + 1], 'utf8'));
+        await new Promise((resolve, reject) => starts.push({ plan, resolve, reject }));
+      });
+    assert.equal(starts.length, 3);
+    assert.equal(new Set(starts.flatMap(worker => worker.plan.files)).size, 3);
+    assert.deepEqual(starts.flatMap(worker => worker.plan.force), [main]);
+    const rejected = assert.rejects(job, /1 signing batches failed/);
+    starts[0].reject(new Error('signer unavailable'));
+    starts[1].resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fs.readdirSync(work).length, 1);
+    starts[2].resolve();
+    await rejected;
+    assert.deepEqual(fs.readdirSync(work), []);
+  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+});
 test('signing accepts certificate changes and rejects modified data, missing files and extras', () => fixture((dir, write) => {
   write('Nuwax.exe', pe(true)); write('data.txt', 'original'); const baseline = signing.inventory(dir);
   const signed = pe(true); signed[signed.length - 1] = 22; write('Nuwax.exe', signed); signing.verifyTree(dir, baseline);
@@ -74,6 +97,23 @@ test('uninstaller must use signed payload hashes and retain the product/data bou
   assert.throws(() => signing.verifyUninstallInventory({ ...inventory, files: ['Nuwax.exe'] }, original, application), /incomplete/);
   assert.throws(() => signing.verifyUninstallInventory({ ...inventory, fileHashes: { ...inventory.fileHashes, 'Nuwax.exe': 'unsigned-main' } }, original, application), /Stale uninstall hash/);
 });
+test('installer and uninstaller inventories must match and bind the signed application', () => fixture((dir, write) => {
+  const name = '$PLUGINSDIR/uninstall-payload.json';
+  const original = { schemaVersion: 1, executable: 'Nuwax.exe', dataDirectoryName: '.nuwax', appDataName: 'Nuwax', updaterCacheName: 'nuwax-updater', directories: ['resources'] };
+  const application = { 'Nuwax.exe': { sha256: 'signed-main' } };
+  const inventory = { ...original, files: ['Nuwax.exe'], fileHashes: { 'Nuwax.exe': 'signed-main' } };
+  write(`outer/${name}`, JSON.stringify(inventory)); write(`inner/${name}`, JSON.stringify(inventory)); write('outer/other.txt', 'unchanged');
+  const baseline = signing.inventory(path.join(dir, 'outer'));
+  baseline[name].sha256 = 'a'.repeat(64);
+  const verify = () => signing.verifyInstallerInventory(path.join(dir, 'outer'), path.join(dir, 'inner'), baseline, original, application);
+  assert.equal(verify().original, 'a'.repeat(64));
+  write(`outer/${name}`, JSON.stringify({ ...inventory, dataDirectoryName: '.other' }));
+  assert.throws(verify, /inventory differ/);
+  write(`inner/${name}`, JSON.stringify({ ...inventory, dataDirectoryName: '.other' }));
+  assert.throws(verify, /ownership/);
+  write(`outer/${name}`, JSON.stringify(inventory)); write(`inner/${name}`, JSON.stringify(inventory));
+  write('outer/other.txt', 'changed'); assert.throws(verify, /Payload bytes/);
+}));
 test('installer recipe paths cannot escape the isolated signing project', () => {
   signer.safeRecipePath('build/installer.nsh'); signer.safeRecipePath('scripts/build/uninstall-payload.cjs');
   for (const name of ['../package.json', 'build/../../outside.ps1', '/absolute.ps1', 'build/tool.exe']) assert.throws(() => signer.safeRecipePath(name));

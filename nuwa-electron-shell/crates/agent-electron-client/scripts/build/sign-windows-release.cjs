@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const { createRequire } = require('node:module');
 const signing = require('./windows-signing.cjs');
 
@@ -24,13 +24,52 @@ function signTool() {
   const tool = require('./sign-win.js').findSigntool();
   assert(tool, 'signtool is required'); return tool;
 }
-function signFiles(files, { work, tool, verifyOnly = false, force = [] }) {
-  const plan = path.join(work, 'signature-files.json');
-  fs.writeFileSync(plan, JSON.stringify({ files, force }));
+function withSigningPlan(files, { work, tool, verifyOnly = false, force = [] }, run) {
+  const scratch = fs.mkdtempSync(path.join(work, 'sign-batch-'));
+  const plan = path.join(scratch, 'files.json');
+  const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
+    path.join(__dirname, 'sign-windows-files.ps1'), '-FilesJson', plan, '-SignTool', tool,
+    ...(verifyOnly ? ['-VerifyOnly'] : [])];
+  const cleanup = () => fs.rmSync(scratch, { recursive: true, force: true });
   try {
-    execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
-      path.join(__dirname, 'sign-windows-files.ps1'), '-FilesJson', plan, '-SignTool', tool, ...(verifyOnly ? ['-VerifyOnly'] : [])]);
-  } finally { fs.rmSync(plan, { force: true }); }
+    fs.writeFileSync(plan, JSON.stringify({ files, force }));
+    const result = run(args);
+    if (result?.then) return result.finally(cleanup);
+    cleanup();
+    return result;
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+}
+function signFiles(files, options) {
+  return withSigningPlan(files, options, args => execute('powershell.exe', args));
+}
+function signingJobs(value = '3') {
+  assert(/^[1-8]$/.test(value), 'SIGN_WINDOWS_JOBS must be an integer from 1 to 8');
+  return Number(value);
+}
+async function signInBatches(files, options, run = args => new Promise((resolve, reject) => {
+  const child = spawn('powershell.exe', args, { stdio: 'inherit', windowsHide: true });
+  child.once('error', reject);
+  child.once('close', (code, signal) => {
+    if (code === 0) resolve();
+    else reject(new Error(`SignTool batch failed (${signal || code})`));
+  });
+})) {
+  const normalize = file => path.win32.normalize(file).toLowerCase();
+  const uniqueFiles = [...new Map(files.map(file => [normalize(file), file])).values()];
+  if (!uniqueFiles.length) return;
+  const required = new Set(options.force?.map(normalize));
+  const jobs = Math.min(signingJobs(process.env.SIGN_WINDOWS_JOBS), uniqueFiles.length);
+  const batches = Array.from({ length: jobs }, () => []);
+  uniqueFiles.forEach((file, index) => batches[index % jobs].push(file));
+  console.log(`[sign] Checking and signing ${uniqueFiles.length} files in ${jobs} batches`);
+  const results = await Promise.allSettled(batches.map(async batch => withSigningPlan(batch,
+    { ...options, force: batch.filter(file => required.has(normalize(file))) }, run)));
+  const failures = results.filter(result => result.status === 'rejected');
+  if (failures.length) throw new Error(`${failures.length} signing batches failed. Rerun to resume verified files.`,
+    { cause: failures[0].reason });
 }
 function codeFiles(root) {
   return signing.filesIn(root).filter(name => /\.ps1$/i.test(name) || signing.peIdentity(fs.readFileSync(path.join(root, name))))
@@ -96,7 +135,7 @@ async function repackage(input, unsigned, work, tool) {
   const nsis = await NSIS_PATH();
   assert.equal(path.basename(nsis), 'nsis-3.0.4.1', 'Review signing recipe for a new NSIS toolchain');
   const resources = await getBinFromUrl('nsis-resources', '3.4.1', 'Dqd6g+2buwwvoG1Vyf6BHR1b+25QMmPcwZx40atOT57gH27rkjOei1L0JTldxZu4NFoEmW4kJgZ3DlSWVON3+Q==');
-  signFiles(codeFiles(extracted.app).concat(codeFiles(project), nsisSigningFiles(nsis), nsisSigningFiles(resources)),
+  await signInBatches(codeFiles(extracted.app).concat(codeFiles(project), nsisSigningFiles(nsis), nsisSigningFiles(resources)),
     { work, tool, force: [path.join(extracted.app, 'Nuwax.exe')] });
   signing.refreshResourceDigests(extracted.app, input.application);
   signing.verifyTree(extracted.app, input.application, { resourceDigests: true });
@@ -149,22 +188,32 @@ async function main(args = process.argv.slice(2)) {
     if (!fs.existsSync(unsigned) || signing.hashFile(unsigned) !== input.unsignedSha256) {
       assert(!args.includes('--skip-download'), 'Cached unsigned installer does not match CI'); download(path.basename(unsigned), unsignedDir);
     }
-    fs.copyFileSync(await repackage(input, unsigned, work, tool), installer);
+    if (fs.existsSync(installer) && process.env.SIGN_WINDOWS_REPACKAGE !== '1') {
+      console.log('[sign] Rechecking the cached signed installer before upload');
+    } else {
+      const candidate = await repackage(input, unsigned, work, tool);
+      fs.renameSync(candidate, installer);
+    }
   }
   // Upload-only is subject to the same actual-package verification as signing.
-  const report = signing.verifyPackage(installer, input, { verifySignatures: files => signFiles(files, { work, tool, verifyOnly: true,
+  const report = signing.verifyPackage(installer, input, { unsignedInstaller: path.join(work, 'unsigned', `Nuwax-Setup-${version}-unsigned.exe`), verifySignatures: files => signFiles(files, { work, tool, verifyOnly: true,
     force: files.filter(file => ['Nuwax.exe', 'Uninstall Nuwax.exe', path.basename(installer)].includes(path.basename(file))) }) });
   report.inputSha256 = bundle.sha256;
   const reportFile = path.join(signed, signing.REPORT_NAME); fs.writeFileSync(reportFile, JSON.stringify(report, null, 2) + '\n');
   if (!args.includes('--skip-upload')) {
-    execute(gh, ['release', 'upload', tag, installer, reportFile, '--clobber', '--repo', repo]);
-    // Keep CI inputs until both verified outputs are uploaded successfully.
-    const assets = JSON.parse(execute(gh, ['release', 'view', tag, '--json', 'assets', '--repo', repo], { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' })).assets;
-    for (const name of [`Nuwax-Setup-${version}-unsigned.exe`, `Nuwax-Setup-${version}-unsigned.exe.blockmap`]) {
-      if (assets.some(asset => asset.name === name)) execute(gh, ['release', 'delete-asset', tag, name, '--yes', '--repo', repo]);
-    }
+    const releaseAssets = () => JSON.parse(execute(gh,
+      ['release', 'view', tag, '--json', 'assets', '--repo', repo],
+      { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' })).assets;
+    const outputs = [{ file: installer, sha256: report.installerSha256 }, { file: reportFile, sha256: signing.hashFile(reportFile) }];
+    const matches = (asset, { file, sha256 }) => asset.name === path.basename(file) && asset.digest === `sha256:${sha256}`;
+    const before = releaseAssets();
+    const pending = outputs.filter(output => !before.some(asset => matches(asset, output)));
+    if (pending.length) execute(gh, ['release', 'upload', tag, ...pending.map(output => output.file), '--clobber', '--repo', repo]);
+    const after = pending.length ? releaseAssets() : before;
+    assert(outputs.every(output => after.some(asset => matches(asset, output))), 'Signed package or verification report SHA256 differs after upload');
+    // Keep the CI unsigned reference available for independent sync verification.
   }
   console.log(JSON.stringify(report));
 }
-module.exports = { safeRecipePath, installerSignHook, codeFiles, nsisSigningFiles, signFiles, repackage, main };
+module.exports = { safeRecipePath, installerSignHook, codeFiles, nsisSigningFiles, signFiles, signInBatches, repackage, main };
 if (require.main === module) main().catch(error => { console.error(error.stack); process.exitCode = 1; });
