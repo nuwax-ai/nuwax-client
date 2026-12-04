@@ -118,7 +118,7 @@ FunctionEnd
       ${endif}
       Abort
     ${endif}
-    !insertmacro MUI_HEADER_TEXT "维护女娲Nuwax" "修复安装、升级或卸载，默认保留本地数据。"
+    !insertmacro MUI_HEADER_TEXT "维护$(nuwaxProductLabel)" "修复安装、升级或卸载，默认保留本地数据。"
     nsDialogs::Create 1018
     Pop $nuwaxMaintenancePage
     ${if} $nuwaxMaintenancePage == error

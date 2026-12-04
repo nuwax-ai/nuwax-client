@@ -76,7 +76,9 @@ test('independent builder config contains commercial identity/payload and leaves
   assert.equal(result.mac.extendInfo.CFBundleName, 'Nuwax');
   assert.equal(result.nsis.shortcutName, '女娲Nuwax');
   assert.equal(result.msi.shortcutName, '女娲Nuwax');
-  assert.equal(result.linux.desktop.Name, '女娲Nuwax');
+  assert.equal(result.linux.desktop.Name, 'Nuwax');
+  assert.equal(result.linux.desktop['Name[zh_CN]'], '女娲伙伴');
+  assert.equal(result.linux.desktop['Name[zh_TW]'], '女媧夥伴');
   if (process.platform === 'darwin') assert.ok(result.mac.extraResources.some(entry => entry.to === 'en.lproj/InfoPlist.strings'));
   assert.equal(result.extraResources.filter((entry) => entry.to === 'nuwax-dist').length, 1);
   assert.equal(result.extraResources.find((entry) => entry.to === 'nuwax-dist').from, '/client/nuwax-dist');

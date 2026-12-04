@@ -1,5 +1,5 @@
 ; ---------------------------------------------------------------------------
-; Nuwax 商业版 NSIS 定制：安装向导显示中文营销名「女娲Nuwax」
+; Nuwax 商业版 NSIS 定制：安装向导按语言显示产品名
 ;
 ; 背景：productName 一个值同时决定「显示名」与「产物文件名」，而商业身份要求
 ; 文件名/包名一律 ASCII（Nuwax-Setup-*.exe / Nuwax.app / deb 包名 nuwax），
@@ -63,8 +63,34 @@
   !endif
   !include "${BUILD_RESOURCES_DIR}\windows-maintenance.nsh"
   !include "${BUILD_RESOURCES_DIR}\windows-per-user-install.nsh"
-  Name "女娲Nuwax"
-  BrandingText "女娲Nuwax ${VERSION}"
+  LangString nuwaxProductLabel 1033 "Nuwax"
+  LangString nuwaxProductLabel 1031 "Nuwax"
+  LangString nuwaxProductLabel 1036 "Nuwax"
+  LangString nuwaxProductLabel 3082 "Nuwax"
+  LangString nuwaxProductLabel 2052 "女娲伙伴"
+  LangString nuwaxProductLabel 1028 "女媧夥伴"
+  LangString nuwaxProductLabel 1041 "Nuwax"
+  LangString nuwaxProductLabel 1042 "Nuwax"
+  LangString nuwaxProductLabel 1040 "Nuwax"
+  LangString nuwaxProductLabel 1043 "Nuwax"
+  LangString nuwaxProductLabel 1030 "Nuwax"
+  LangString nuwaxProductLabel 1053 "Nuwax"
+  LangString nuwaxProductLabel 1044 "Nuwax"
+  LangString nuwaxProductLabel 1035 "Nuwax"
+  LangString nuwaxProductLabel 1049 "Nuwax"
+  LangString nuwaxProductLabel 2070 "Nuwax"
+  LangString nuwaxProductLabel 1046 "Nuwax"
+  LangString nuwaxProductLabel 1045 "Nuwax"
+  LangString nuwaxProductLabel 1058 "Nuwax"
+  LangString nuwaxProductLabel 1029 "Nuwax"
+  LangString nuwaxProductLabel 1051 "Nuwax"
+  LangString nuwaxProductLabel 1038 "Nuwax"
+  LangString nuwaxProductLabel 1025 "Nuwax"
+  LangString nuwaxProductLabel 1055 "Nuwax"
+  LangString nuwaxProductLabel 1054 "Nuwax"
+  LangString nuwaxProductLabel 1066 "Nuwax"
+  Name "$(nuwaxProductLabel)"
+  BrandingText "$(nuwaxProductLabel) ${VERSION}"
   !insertmacro nuwaxUninstallStrings
   !insertmacro windowsInstallPathStrings
   !ifdef BUILD_UNINSTALLER
