@@ -12,9 +12,11 @@ try {
   $longTemp = Join-Path $root ('x' * (210 - $root.Length - 1))
   [IO.Directory]::CreateDirectory($longTemp) | Out-Null
   $scenarios = @(
-    @{ name = 'normal'; temp = $root; constrained = $false; legacyPaths = $false },
-    @{ name = 'constrained'; temp = $root; constrained = $true; legacyPaths = $false },
-    @{ name = 'long-temp'; temp = $longTemp; constrained = $false; legacyPaths = $true }
+    @{ name = 'normal'; temp = $root; constrained = $false; legacyPaths = $false; simulatedVersion = ''; unsupported = $false },
+    @{ name = 'windows-1511-version'; temp = $root; constrained = $false; legacyPaths = $false; simulatedVersion = '5.0.10586.122'; unsupported = $false },
+    @{ name = 'unsupported-version'; temp = $root; constrained = $false; legacyPaths = $false; simulatedVersion = '4.0'; unsupported = $true },
+    @{ name = 'constrained'; temp = $root; constrained = $true; legacyPaths = $false; simulatedVersion = ''; unsupported = $false },
+    @{ name = 'long-temp'; temp = $longTemp; constrained = $false; legacyPaths = $true; simulatedVersion = ''; unsupported = $false }
   )
   foreach ($hostDirectory in @('SysWOW64', 'System32')) {
     $hostExe = Join-Path $env:SystemRoot ($hostDirectory + '\WindowsPowerShell\v1.0\powershell.exe')
@@ -27,6 +29,14 @@ try {
       if ($scenario.constrained) {
         # Only inline the body for this deliberately constrained language scope.
         $command = '$ExecutionContext.SessionState.LanguageMode = "ConstrainedLanguage"; ' + [IO.File]::ReadAllText($source)
+        $start.Arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+      } elseif ($scenario.simulatedVersion) {
+        # Substitute only the version read in the production probe; the host
+        # and underlying .NET runtime are not simulated.
+        $body = [IO.File]::ReadAllText($source)
+        $versionReference = '$PSVersionTable.PSVersion'
+        if (-not $body.Contains($versionReference)) { throw 'Runtime probe no longer reads its PowerShell version.' }
+        $command = $body.Replace($versionReference, ("[version]'" + $scenario.simulatedVersion + "'"))
         $start.Arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
       }
       $start.UseShellExecute = $false
@@ -53,7 +63,9 @@ try {
         if (-not $process.WaitForExit(45000)) { $process.Kill(); throw 'Runtime probe timed out.' }
         $output = $stdout.Result.Trim()
         $detail = $stderr.Result.Trim()
-        if ($scenario.constrained) {
+        if ($scenario.unsupported) {
+          if ($process.ExitCode -ne 2 -or $detail -notmatch 'Windows PowerShell 5\.0 or later is required') { throw 'Unsupported PowerShell version was not rejected by the version gate.' }
+        } elseif ($scenario.constrained) {
           if ($process.ExitCode -eq 0 -or $output -eq 'NUWAX_INSTALL_RUNTIME_OK') { throw 'Constrained runtime was incorrectly accepted.' }
         } elseif ($process.ExitCode -ne 0 -or $output -ne 'NUWAX_INSTALL_RUNTIME_OK') {
           throw ('Runtime failed for ' + $hostDirectory + '/' + $scenario.name + ' exit=' + $process.ExitCode + ' stdout=' + $output + ' stderr=' + $detail)
