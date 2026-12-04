@@ -17,7 +17,7 @@ $wsh = New-Object -ComObject WScript.Shell
 $shell = New-Object -ComObject Shell.Application
 $appId = 'com.nuwax-ai.nuwax'
 $roots = @(Get-NuwaxShortcutRoots 'CurrentUser') + @(Get-NuwaxShortcutRoots 'AllUsers')
-$template = @(Get-NuwaxShortcutFiles $roots | Where-Object { [IO.Path]::GetFileName($_) -match 'Nuwax' -and (Get-NuwaxShortcutId $shell $_) -ceq $appId }) | Select-Object -First 1
+$template = @(Get-NuwaxShortcutFiles $roots | Where-Object { (Get-NuwaxShortcutId $shell $_) -ceq $appId }) | Select-Object -First 1
 if (!$template) { throw 'An existing Nuwax shortcut with its application identity is required as a read-only template.' }
 $templateHash = Hash $template
 $menu = Join-Path $fixtureRoot 'fake-start-menu'
@@ -72,5 +72,28 @@ Assert (![IO.File]::Exists($desktopLink)) 'An opted-out desktop shortcut was rec
 $removed=Invoke-NuwaxShortcutRepair 'Remove' $state $newApp $appId $menuRoots
 Assert ($removed.Changed -eq 1 -and $removed.Failed -eq 0 -and ![IO.File]::Exists($alias)) 'Exact-target alias was not removed.'
 Assert ((Hash $other) -eq $otherHash) 'Removing aliases changed another installation.'
+
+$names = @('Nuwax', 'Brand before upgrade', 'Localized brand')
+$oldDefault = Join-Path $desktop 'Brand before upgrade.lnk'
+$localized = Join-Path $desktop 'Localized brand.lnk'
+$personal = Join-Path $desktop 'My work shortcut.lnk'
+Make-Link $oldDefault $newApp
+Make-Link $personal $newApp
+$oldHash = Hash $oldDefault
+$personalHash = Hash $personal
+Make-Link $localized $otherApp
+$foreignHash = Hash $localized
+$collision = Invoke-NuwaxShortcutLocalization $newApp $appId @($desktop, $menu) 'Localized brand' $names
+Assert ($collision.Failed -eq 1 -and (Hash $oldDefault) -eq $oldHash -and (Hash $localized) -eq $foreignHash) 'Localization overwrote another installation or lost the working shortcut.'
+[IO.File]::Delete($localized)
+$migration = Invoke-NuwaxShortcutLocalization $newApp $appId @($desktop, $menu) 'Localized brand' $names
+Assert ($migration.Failed -eq 0 -and $migration.Changed -eq 1) 'The default shortcut was not migrated.'
+Assert (![IO.File]::Exists($oldDefault) -and (Hash $localized) -eq $oldHash) 'Renaming changed the shortcut or left the old name in place.'
+Assert ((Hash $personal) -eq $personalHash -and ![IO.File]::Exists((Join-Path $menu 'Localized brand.lnk'))) 'Localization altered a custom shortcut or recreated a deleted entry.'
+[IO.File]::Copy($localized, $oldDefault)
+$repeat = Invoke-NuwaxShortcutLocalization $newApp $appId @($desktop) 'Localized brand' $names
+Assert ($repeat.Changed -eq 1 -and ![IO.File]::Exists($oldDefault)) 'A duplicate installer shortcut survived the upgrade.'
+$english = Invoke-NuwaxShortcutLocalization $newApp $appId @($desktop) 'Nuwax' $names
+Assert ($english.Changed -eq 1 -and ![IO.File]::Exists($localized) -and (Hash (Join-Path $desktop 'Nuwax.lnk')) -eq $oldHash) 'A later upgrade did not apply the new display language.'
 Assert ((Hash $template) -eq $templateHash) 'The real shortcut template was changed.'
-@{passed=$true;fixtureRoot=$fixtureRoot;realShortcutModified=$false;syntheticExecutablesRun=$false;cases=@('stale-target-and-icon','working-directory','application-identity','other-live-installation-preserved','idempotent','start-menu-alias-restored','desktop-opt-out-preserved','exact-target-remove','remove-preserves-other-installation','damaged-other-scope-alias-preserved','overwritten-other-scope-alias-restored')} | ConvertTo-Json -Depth 4
+@{passed=$true;fixtureRoot=$fixtureRoot;realShortcutModified=$false;syntheticExecutablesRun=$false;cases=@('stale-target-and-icon','working-directory','application-identity','other-live-installation-preserved','idempotent','start-menu-alias-restored','desktop-opt-out-preserved','exact-target-remove','remove-preserves-other-installation','damaged-other-scope-alias-preserved','overwritten-other-scope-alias-restored','name-collision-preserves-both-links','default-shortcut-localization','no-custom-or-deleted-link-changes','duplicate-confirmed-before-removal','language-change-on-upgrade')} | ConvertTo-Json -Depth 4

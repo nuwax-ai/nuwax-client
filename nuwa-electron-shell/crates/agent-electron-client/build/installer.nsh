@@ -21,6 +21,25 @@
 !include "${BUILD_RESOURCES_DIR}\windows-install-space.nsh"
 !include "${BUILD_RESOURCES_DIR}\windows-installer-runtime.nsh"
 
+!define NUWAX_NAME_EN "Nuwax"
+!define NUWAX_NAME_HANS "女娲伙伴"
+!define NUWAX_NAME_HANT "女媧夥伴"
+
+!macro nuwaxWindowsNameForLanguage LANGUAGE OUTPUT
+  StrCpy ${OUTPUT} "${NUWAX_NAME_EN}"
+  ${if} ${LANGUAGE} = 0x0404 ; zh-TW
+  ${orif} ${LANGUAGE} = 0x0C04 ; zh-HK
+  ${orif} ${LANGUAGE} = 0x1404 ; zh-MO
+  ${orif} ${LANGUAGE} = 0x7C04 ; zh-Hant
+    StrCpy ${OUTPUT} "${NUWAX_NAME_HANT}"
+  ${else}
+    IntOp ${LANGUAGE} ${LANGUAGE} & 0x03ff
+    ${if} ${LANGUAGE} = 4
+      StrCpy ${OUTPUT} "${NUWAX_NAME_HANS}"
+    ${endif}
+  ${endif}
+!macroend
+
 !ifndef BUILD_UNINSTALLER
 Var nuwaxOriginalUserSid
 !endif
@@ -210,8 +229,8 @@ Var nuwaxOriginalUserSid
   LangString nuwaxProductLabel 1031 "Nuwax"
   LangString nuwaxProductLabel 1036 "Nuwax"
   LangString nuwaxProductLabel 3082 "Nuwax"
-  LangString nuwaxProductLabel 2052 "女娲伙伴"
-  LangString nuwaxProductLabel 1028 "女媧夥伴"
+  LangString nuwaxProductLabel 2052 "${NUWAX_NAME_HANS}"
+  LangString nuwaxProductLabel 1028 "${NUWAX_NAME_HANT}"
   LangString nuwaxProductLabel 1041 "Nuwax"
   LangString nuwaxProductLabel 1042 "Nuwax"
   LangString nuwaxProductLabel 1040 "Nuwax"
@@ -767,6 +786,7 @@ Var nuwaxKeepShortcutsBeforePrepare
   !insertmacro nuwaxMaintenanceComplete
   !insertmacro nuwaxInstallerPhase Installed
   !insertmacro nuwaxRecordUpdateCompletion
+  !insertmacro nuwaxLocalizeWindowsEntries
   ; Only this successful install path authorizes deleting completed backups.
   ; Reconcile during uninstall and Restore during a repair do not schedule it.
   !insertmacro nuwaxRecoveryScripts
