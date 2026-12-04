@@ -40,6 +40,26 @@
 
 !macro preInit
   !ifndef BUILD_UNINSTALLER
+    ; A per-user installation may need elevation for a protected directory.
+    ; Never let a different administrator account take over its HKCU data.
+    ${if} ${UAC_IsInnerInstance}
+      !insertmacro UAC_AsUser_GetGlobalVar $nuwaxElevatedPerUser
+      ${if} $nuwaxElevatedPerUser == "1"
+        !insertmacro UAC_AsUser_GetGlobal $nuwaxElevatedInstallPath $INSTDIR
+        !insertmacro UAC_AsUser_Call Function nuwaxReadUserIdentity ${UAC_SYNCREGISTERS}
+        StrCpy $R8 "$1"
+        Call nuwaxReadUserIdentity
+        ${if} $R8 == ""
+        ${orif} $1 == ""
+        ${orif} $R8 != $1
+          ${ifNot} ${Silent}
+            MessageBox MB_OK|MB_ICONSTOP "请使用当前登录账户的管理员权限重试。不能使用其他管理员账户安装或升级当前用户版本。"
+          ${endif}
+          SetErrorLevel 2
+          Quit
+        ${endif}
+      ${endif}
+    ${endif}
     !insertmacro nuwaxSelectChineseVariant
     ; Correlation only; no write target or recovery authority comes from this ID.
     ${GetParameters} $R0
@@ -60,6 +80,12 @@
     ${else}
       StrCpy $windowsCommandLineInstallPath ""
     ${endif}
+    ; A fresh install's chosen directory is not present in the original command
+    ; line. Carry the normalized choice from the UAC parent into every callback.
+    ${if} $nuwaxElevatedPerUser == "1"
+      StrCpy $windowsCommandLineInstallPath "$nuwaxElevatedInstallPath"
+      StrCpy $INSTDIR "$nuwaxElevatedInstallPath"
+    ${endif}
     ClearErrors
     !insertmacro check64BitAndSetRegView
     !insertmacro windowsRepairRegisteredPaths
@@ -78,6 +104,42 @@
   !ifndef BUILD_UNINSTALLER
     !insertmacro nuwaxInstallerRuntimeFunctions
     !insertmacro nuwaxInstallSpaceFunctions
+    ; CSV without a header contains the account and SID, independent of locale.
+    ; Return an empty value on any failure, which makes elevation fail closed.
+    Function nuwaxReadUserIdentity
+      nsExec::ExecToStack /TIMEOUT=10000 `"$SYSDIR\whoami.exe" /user /fo csv /nh`
+      Pop $0
+      Pop $1
+      ${if} $0 != 0
+        StrCpy $1 ""
+      ${endif}
+    FunctionEnd
+
+    Function nuwaxMaybeElevateInstall
+      !ifndef INSTALL_MODE_PER_ALL_USERS
+        ${if} $installMode == "CurrentUser"
+        ${andif} $nuwaxSpaceCode == 5
+        ${andifNot} ${UAC_IsAdmin}
+          StrCpy $nuwaxElevatedPerUser "1"
+          ${ifNot} ${Silent}
+            ShowWindow $HWNDPARENT ${SW_HIDE}
+          ${endif}
+          !insertmacro UAC_RunElevated
+          ${if} $0 == 0
+          ${andif} $1 == 1
+            Quit ; UAC forwards the elevated child's exit code to this wrapper.
+          ${endif}
+          StrCpy $nuwaxElevatedPerUser ""
+          ${ifNot} ${Silent}
+            ShowWindow $HWNDPARENT ${SW_SHOW}
+            BringToFront
+            MessageBox MB_OK|MB_ICONSTOP "未获得当前账户的管理员授权，安装已停止。原有安装和数据已保留。"
+          ${endif}
+          SetErrorLevel 2
+          Quit
+        ${endif}
+      !endif
+    FunctionEnd
   !endif
   !include "${BUILD_RESOURCES_DIR}\windows-maintenance.nsh"
   !include "${BUILD_RESOURCES_DIR}\windows-per-user-install.nsh"

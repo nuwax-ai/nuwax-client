@@ -33,6 +33,8 @@ InstallDir "$EXEDIR\\target-${kind}"
 Var installMode
 !include "${path.join(source, 'windows-install-space.nsh')}"
 !insertmacro nuwaxInstallSpaceFunctions
+Function nuwaxMaybeElevateInstall
+FunctionEnd
 Function nuwaxInstFilesPre
 FunctionEnd
 Function .onInit

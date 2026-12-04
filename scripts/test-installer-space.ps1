@@ -99,7 +99,8 @@ try {
       if($role -eq 'temp'){$temp=$denied}
       if($role -eq 'cache'){$cache=Join-Path $denied 'installer.exe'}
       & $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $SpaceScript -InstallDir $install -TempPath $temp -CachePath $cache -InstallerPath $exe -UnpackedSizeKB 1 -ReportPath $report | Out-Host
-      Check ($LASTEXITCODE -eq 2 -and [IO.File]::ReadAllText($report).Contains($denied)) ('Write denial was not reported before installation: '+$role)
+      $expectedCode = if ($role -eq 'install') { 5 } else { 2 }
+      Check ($LASTEXITCODE -eq $expectedCode -and [IO.File]::ReadAllText($report).Contains($denied)) ('Write denial was not reported before installation: '+$role)
       Check (-not [IO.Directory]::Exists($install)) 'Failed preflight created the installation directory.'
       $cases.Add('native-write-denial-'+$role)
     }

@@ -35,5 +35,40 @@
       StrCpy $INSTDIR $R0
     ${endif}
   !macroend
+
+  !ifndef BUILD_UNINSTALLER
+    !ifdef INSTALL_MODE_PER_ALL_USERS_REQUIRED
+      ; The vendor's elevated assisted-installer page always selects all-users.
+      ; A verified per-user elevation must keep the original HKCU scope instead.
+      !macroundef setInstallModePerAllUsers
+      !macro setInstallModePerAllUsers
+        ${if} $nuwaxElevatedPerUser == "1"
+          !insertmacro setInstallModePerUser
+        ${else}
+          StrCpy $installMode all
+          SetShellVarContext all
+          ReadRegStr $perMachineInstallationFolder HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
+          ${if} $perMachineInstallationFolder != ""
+            StrCpy $INSTDIR $perMachineInstallationFolder
+          ${else}
+            StrCpy $0 "$PROGRAMFILES"
+            !ifdef APP_64
+              ${if} ${RunningX64}
+                StrCpy $0 "$PROGRAMFILES64"
+              ${endif}
+            !endif
+            !ifdef MENU_FILENAME
+              StrCpy $0 "$0\${MENU_FILENAME}"
+            !endif
+            StrCpy $INSTDIR "$0\${APP_FILENAME}"
+          ${endif}
+          ${StdUtils.GetParameter} $R0 "D" ""
+          ${if} $R0 != ""
+            StrCpy $INSTDIR $R0
+          ${endif}
+        ${endif}
+      !macroend
+    !endif
+  !endif
 !endif
 !endif
