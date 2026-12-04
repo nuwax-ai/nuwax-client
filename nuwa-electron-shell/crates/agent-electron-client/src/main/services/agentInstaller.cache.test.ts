@@ -45,10 +45,11 @@ it("prunes only disposable history during a download, then removes new scratch o
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as { port: number }).port;
-  const platform = process.platform === "win32" ? "windows" : process.platform;
+  const os = process.platform === "win32" ? "windows" : process.platform;
+  const arch = process.arch === "x64" ? "x86_64" : "aarch64";
   const install = (version: string, sha256?: string) => installFromUrl({
     agent: { agent_id: "sample", command: "node", args: ["main.mjs"], version },
-    platforms: { [platform + "-" + process.arch]: { url: "http://127.0.0.1:" + port + "/package.zip", sha256 } },
+    platforms: { [`${os}-${arch}`]: { url: `http://127.0.0.1:${port}/package.zip`, sha256 } },
   });
   const installation = install("2.0.0");
   try {
