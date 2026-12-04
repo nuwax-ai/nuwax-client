@@ -22,6 +22,12 @@
  * 含 @nuwax-ai/nuwax-harness）；缓存缺失时本脚本会先调引擎包 launcher 自动补下，
  * 补下失败即 fail fast。打包时 electron-builder extraResources 会打包到
  * .app/Contents/Resources/nuwax-harness-acp-ts/。
+ *
+ * 本地适配器（HARNESS_LOCAL_ADAPTER，`make harness-local` 设置）：适配器 bundle
+ * 不从 node_modules 的 npm 包取，而是从本地 fork 仓库（fork-codex-acp-ts）的
+ * dist/index.js 取——先 `npm run build` 再复制，这样未发布的适配器改动也能随
+ * 本地引擎一起联调，不需要发 npm。引擎 vendor 仍按 HARNESS_LOCAL 保留本地构建。
+ * 与 HARNESS_LOCAL 一样只在 dev 生效，打包路径（CI）不设这些变量。
  */
 const path = require('path');
 const fs = require('fs');
@@ -64,21 +70,43 @@ function fail(msg) {
 }
 
 async function main() {
-  // 1. 定位 adapter 真实路径（pnpm symlink → require.resolve）
+  // 1. 定位 adapter 真实路径（pnpm symlink → require.resolve）；
+  //    HARNESS_LOCAL_ADAPTER=1 时改用本地 fork 仓库的构建产物（见文件头）。
   const projectRequire = createRequire(path.join(projectRoot, 'package.json'));
   let adapterPkgPath;
-  try {
-    adapterPkgPath = projectRequire.resolve(`${PKG_NAME}/package.json`);
-  } catch {
-    fail(`node_modules 中未找到 ${PKG_NAME}，请先执行 pnpm install`);
-  }
-  const srcDir = path.dirname(adapterPkgPath);
-  const srcPkg = JSON.parse(fs.readFileSync(adapterPkgPath, 'utf-8'));
-  console.log(`[prepare-harness] 源: ${srcPkg.name}@${srcPkg.version}`);
-
-  const srcIndexJs = path.join(srcDir, 'dist', 'index.js');
-  if (!fs.existsSync(srcIndexJs)) {
-    fail(`dist/index.js 不存在: ${srcIndexJs}`);
+  let srcDir;
+  let srcPkg;
+  let srcIndexJs;
+  if (process.env.HARNESS_LOCAL_ADAPTER === '1') {
+    const adapterRepo =
+      process.env.ACP_REPO || path.join(path.dirname(projectRoot), '..', '..', 'fork-codex-acp-ts');
+    const repoPkg = path.join(adapterRepo, 'package.json');
+    if (!fs.existsSync(repoPkg)) {
+      fail(
+        `HARNESS_LOCAL_ADAPTER=1 但找不到本地适配器仓库: ${adapterRepo}（可用 ACP_REPO 指定）`,
+      );
+    }
+    srcDir = adapterRepo;
+    srcPkg = JSON.parse(fs.readFileSync(repoPkg, 'utf-8'));
+    if (srcPkg.name !== PKG_NAME) fail(`${repoPkg} 不是 ${PKG_NAME}`);
+    srcIndexJs = path.join(srcDir, 'dist', 'index.js');
+    console.log(`[prepare-harness] 源(本地 fork): ${srcPkg.name}@${srcPkg.version} ← ${adapterRepo}`);
+    if (!fs.existsSync(srcIndexJs)) {
+      fail(`本地适配器未构建: ${srcIndexJs}；请先在 ${adapterRepo} 执行 npm run build`);
+    }
+  } else {
+    try {
+      adapterPkgPath = projectRequire.resolve(`${PKG_NAME}/package.json`);
+    } catch {
+      fail(`node_modules 中未找到 ${PKG_NAME}，请先执行 pnpm install`);
+    }
+    srcDir = path.dirname(adapterPkgPath);
+    srcPkg = JSON.parse(fs.readFileSync(adapterPkgPath, 'utf-8'));
+    console.log(`[prepare-harness] 源: ${srcPkg.name}@${srcPkg.version}`);
+    srcIndexJs = path.join(srcDir, 'dist', 'index.js');
+    if (!fs.existsSync(srcIndexJs)) {
+      fail(`dist/index.js 不存在: ${srcIndexJs}`);
+    }
   }
 
   // 2. 引擎版本：读 adapter 依赖的 @nuwax-ai/nuwax-harness/package.json

@@ -73,6 +73,9 @@ submodules-latest:
 # Plain `make dev` always auto-restores the released engine first, so the two
 # modes never interfere.
 # HARNESS_PROFILE=dev builds much faster (debug); HARNESS_VERSION=0.18.33-dev stamps.
+# 适配器也用本地:默认取 ../fork-codex-acp-ts 的 dist/index.js(需先 npm run build;
+# 不构建则自动 build 一次)。ACP_REPO=/path/to/fork-codex-acp-ts 可指定路径。
+# 不想动适配器时用 HARNESS_LOCAL_ADAPTER=0 make harness-local(只换引擎)。
 # 模型请求抓包:`make dev` / `make harness-local` **默认开启**,请求与响应落到
 # logs/model-capture.log(每次启动截断)。关闭:`NUWAX_MODEL_CAPTURE=0 make dev`。
 # 换端口:`CAPTURE_PORT=19000`。想单独前台看日志用 `make model-capture`。
@@ -92,7 +95,13 @@ model-capture:
 # 不在适配器的消费清单里),因此设置在这里就够,不需要改适配器或客户端代码。
 # 注意只有源码构建的引擎才有这个开关(0.18.68 及更早的 npm 版没有)。
 NUWAX_UPDATE_PLAN ?= true
+ACP_REPO ?= $(abspath ../fork-codex-acp-ts)
+HARNESS_LOCAL_ADAPTER ?= 1
 harness-local:
 	@node scripts/sync-local-harness.mjs --ensure-frontend
 	@node scripts/sync-local-harness.mjs
-	@HARNESS_LOCAL=1 NUWAX_UPDATE_PLAN=$(NUWAX_UPDATE_PLAN) bash scripts/client/with-model-capture.sh $(CLIENT_CLI) dev --frontend $(FRONTEND_MODE) --port "$(FRONTEND_PORT)" $(REFRESH_FLAG) $(ARGS)
+	@if [ "$(HARNESS_LOCAL_ADAPTER)" = "1" ]; then \
+		echo "[harness-local] 适配器: 本地 $(ACP_REPO)"; \
+		(cd "$(ACP_REPO)" && test -f package.json || { echo "[harness-local] 找不到适配器仓库 $(ACP_REPO)"; exit 1; } && npm run build --silent); \
+	else echo "[harness-local] 适配器: 随包 npm 版本(不替换)"; fi
+	@HARNESS_LOCAL=1 HARNESS_LOCAL_ADAPTER=$(HARNESS_LOCAL_ADAPTER) ACP_REPO="$(ACP_REPO)" NUWAX_UPDATE_PLAN=$(NUWAX_UPDATE_PLAN) bash scripts/client/with-model-capture.sh $(CLIENT_CLI) dev --frontend $(FRONTEND_MODE) --port "$(FRONTEND_PORT)" $(REFRESH_FLAG) $(ARGS)
