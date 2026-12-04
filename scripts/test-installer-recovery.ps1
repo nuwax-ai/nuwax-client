@@ -398,6 +398,33 @@ function Test-PayloadExtras([string]$Mode) {
   return [pscustomobject]@{ case = $caseName; passed = $true; missingEntriesRestoredInPlace = $true; newPayloadPreserved = $true; collisionBackupsRetained = $true }
 }
 
+function Test-ObsoleteHarnessBundles {
+  $install = [IO.Path]::Combine($fixtureRoot, 'old-harness-bundles', 'fake-install')
+  $state = [IO.Path]::Combine($fixtureRoot, 'old-harness-bundles', 'plugin-state.txt')
+  $adapter = [IO.Path]::Combine($install, 'resources\nuwax-harness-acp-ts')
+  $vendor = [IO.Path]::Combine($adapter, 'vendor\nuwax-harness')
+  Write-FixtureFile "$install\Nuwax.exe" 'old application'
+  Write-FixtureFile "$install\Uninstall Nuwax.exe" 'old uninstaller'
+  Write-FixtureFile "$vendor\0.18.37\nuwax-harness.exe" 'obsolete engine'
+  Write-FixtureFile "$vendor\0.18.37\codex-command-runner.exe" 'obsolete helper'
+  Write-FixtureFile "$vendor\0.18.72\nuwax-harness.exe" 'payload mixed with local files'
+  Write-FixtureFile "$vendor\0.18.72\local-notes.txt" 'unrecognized contents'
+  $prepared = Invoke-Recovery 'Prepare' $state $install
+  Assert-True ($prepared.ExitCode -eq 0) "Harness prepare failed: $($prepared.Output)"
+  $recovery = [IO.File]::ReadAllText($state).Trim()
+  $resources = @(Read-FixtureManifest "$recovery\manifest.jsonl" | Where-Object { $_.status -eq 'planned' -and $_.original -eq "$install\resources" })[0].backup
+  Write-FixtureFile "$install\Nuwax.exe" 'new application'
+  Write-FixtureFile "$adapter\package.json" '{"harnessEngineVersion":"0.18.83"}'
+  Write-FixtureFile "$vendor\0.18.83\nuwax-harness.exe" 'new engine'
+  $restored = Invoke-Recovery 'Restore' $state
+  Assert-True ($restored.ExitCode -eq 0) "Harness restore failed: $($restored.Output)"
+  Assert-True (![IO.Directory]::Exists("$vendor\0.18.37")) 'Restore repopulated an obsolete versioned engine.'
+  Assert-True ([IO.File]::Exists("$resources\nuwax-harness-acp-ts\vendor\nuwax-harness\0.18.37\nuwax-harness.exe")) 'Restore bypassed the recovery retention step.'
+  Assert-True ([IO.File]::ReadAllText("$vendor\0.18.72\local-notes.txt") -eq 'unrecognized contents') 'Restore lost a local file.'
+  Assert-True ([IO.File]::ReadAllText("$vendor\0.18.83\nuwax-harness.exe") -eq 'new engine') 'Restore changed the current engine.'
+  return [pscustomobject]@{ case = 'obsolete-harness-bundles-stay-in-recovery'; passed = $true }
+}
+
 function Test-DamagedState([string]$Mode) {
   $caseRoot = Join-Path $fixtureRoot ('damaged-' + $Mode)
   $install = Join-Path $caseRoot 'installation'
@@ -621,7 +648,8 @@ try {
     (Test-PayloadExtras 'basic'),
     (Test-PayloadExtras 'interrupted'),
     (Test-PayloadExtras 'failure'),
-    (Test-PayloadExtras 'links')
+    (Test-PayloadExtras 'links'),
+    (Test-ObsoleteHarnessBundles)
   )
 } finally {
   if (-not $KeepFixture) {

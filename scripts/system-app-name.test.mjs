@@ -40,7 +40,9 @@ test('system names are repeatable and preserve executable, cache and installer i
     assert.deepEqual(configureSystemAppName(build, { platform, macStringsFile: strings }), build);
     assert.equal(build.nsis.shortcutName, '女娲Nuwax');
     assert.equal(build.msi.shortcutName, '女娲Nuwax');
-    assert.equal(build.linux.desktop.Name, '女娲Nuwax');
+    assert.equal(build.linux.desktop.Name, 'Nuwax');
+    assert.equal(build.linux.desktop['Name[zh_CN]'], '女娲伙伴');
+    assert.equal(build.linux.desktop['Name[zh_TW]'], '女媧夥伴');
     assert.equal(build.linux.desktop.entry, undefined);
     if (platform === 'darwin') {
       const destinations = new Set(build.mac.extraResources.map(resource => resource.to));
@@ -72,7 +74,10 @@ test('locked builder emits the real Linux launcher label and both Windows instal
   const packager = { appInfo: { productName: 'Nuwax', sanitizedProductName: 'Nuwax' }, executableName: 'nuwax',
     config: linux, platformSpecificBuildOptions: linux.linux, fileAssociations: [] };
   const desktop = await LinuxTargetHelper.prototype.computeDesktopEntry.call({ packager, getDescription: () => '' }, linux.linux);
-  assert.match(desktop, /^Name=女娲Nuwax$/m);
+  assert.match(desktop, /^Name=Nuwax$/m);
+  assert.match(desktop, /^Name\[zh\]=女娲伙伴$/m);
+  assert.match(desktop, /^Name\[zh_CN\]=女娲伙伴$/m);
+  assert.match(desktop, /^Name\[zh_TW\]=女媧夥伴$/m);
   assert.match(desktop, /^StartupWMClass=Nuwax$/m);
   assert.doesNotMatch(desktop, /^entry=/m);
   const win = branded('win32');
@@ -127,9 +132,9 @@ test('macOS resolves the real Finder and bundle names through native localizatio
   for (const locale of ['Base', 'en', 'zh-Hans', 'zh-Hant', 'zh_CN', 'zh_TW']) {
     const resource = path.join(incomplete, 'Contents/Resources', `${locale}.lproj`);
     fs.mkdirSync(resource, { recursive: true });
-    if (!['zh_CN', 'zh_TW'].includes(locale)) fs.copyFileSync(strings, path.join(resource, 'InfoPlist.strings'));
+    if (!['zh_CN', 'zh_TW'].includes(locale)) fs.copyFileSync(locale === 'zh-Hans' ? strings.replace('.strings', '.zh-Hans.strings') : locale === 'zh-Hant' ? strings.replace('.strings', '.zh-Hant.strings') : strings, path.join(resource, 'InfoPlist.strings'));
   }
-  assert.equal(resolve(incomplete, '(en-US)').fileName, '女娲Nuwax', 'English CI alone passed the incomplete localization');
+  assert.equal(resolve(incomplete, '(en-US)').fileName, 'Nuwax');
   assert.equal(resolve(incomplete, '(zh-Hans-CN,en-CN,zh-Hant-HK)').fileName, 'Nuwax');
   assert.equal(resolve(incomplete, '(zh-Hant-TW,en-US)').fileName, 'Nuwax');
   await assert.rejects(verifyMacSystemName(incomplete), /Incorrect native macOS/);
@@ -145,5 +150,10 @@ test('macOS resolves the real Finder and bundle names through native localizatio
     fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.copyFileSync(resource.from, to);
   }
-  assert.deepEqual(await verifyMacSystemName(replacement), { fileName: '女娲Nuwax', bundleName: '女娲Nuwax', displayName: '女娲Nuwax' });
+  await verifyMacSystemName(replacement);
+  assert.equal(resolve(replacement, '(en-US)').fileName, 'Nuwax');
+  assert.equal(resolve(replacement, '(zh-Hans-CN)').fileName, '女娲伙伴');
+  assert.equal(resolve(replacement, '(zh-Hant-TW)').fileName, '女媧夥伴');
+  assert.equal(resolve(replacement, '(zh-Hans-SG)').fileName, '女娲伙伴');
+  assert.equal(resolve(replacement, '(zh-Hant-MO)').fileName, '女媧夥伴');
 });

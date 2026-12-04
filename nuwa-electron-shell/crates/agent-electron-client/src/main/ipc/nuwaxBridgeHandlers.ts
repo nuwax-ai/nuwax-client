@@ -39,6 +39,7 @@ import type { HandlerContext } from "@shared/types/ipc";
 import { readSetting, writeSetting, getDb } from "../db";
 import { getMainLang, setMainLang, t } from "../services/i18n";
 import { getTrayManager } from "../window/trayManager";
+import { getAppDisplayName, setAppDisplayLanguage } from "../services/appDisplayName";
 import { NUWAX_WEBVIEW_LANG_KEY, resolveShellLang } from "@shared/utils/shellLanguage";
 import { stopAllServicesNow, restartAllServicesNow } from "./processHandlers";
 import { sanitizeTitlebarDragRegions } from "@shared/utils/titlebarDragRegions";
@@ -432,11 +433,13 @@ export function registerNuwaxBridgeHandlers(ctx: HandlerContext): void {
     const shellLang = resolveShellLang(lang);
     log.info("[NuwaxBridge] lang-sync", { lang });
     writeSetting(NUWAX_WEBVIEW_LANG_KEY, lang.toLowerCase());
+    setAppDisplayLanguage(lang);
     if (getMainLang() !== shellLang) {
       setMainLang(shellLang);
-      getTrayManager()?.refresh();
     }
-    ctx.getMainWindow()?.webContents.send("nuwax:lang-changed", { lang: shellLang });
+    getTrayManager()?.refresh();
+    ctx.getMainWindow()?.setTitle?.(getAppDisplayName());
+    ctx.getMainWindow()?.webContents.send("nuwax:lang-changed", { lang: shellLang, sourceLang: lang });
   });
 
   // ---- meta：nuwax 前端构建信息 → 壳（关于页「界面版本」展示） ----

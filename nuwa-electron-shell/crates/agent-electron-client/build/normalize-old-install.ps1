@@ -310,6 +310,42 @@ function Test-ProjectWorkspaceDirectory([string]$Path) {
   return ($attributes -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint)) -eq [IO.FileAttributes]::Directory
 }
 
+function Get-InstalledHarnessVersion([string]$InstallRoot) {
+  $adapter = [IO.Path]::Combine($InstallRoot, 'resources\nuwax-harness-acp-ts')
+  $metadata = [IO.Path]::Combine($adapter, 'package.json')
+  try {
+    Assert-NoRecoveryRedirect $metadata
+    $version = ([IO.File]::ReadAllText((Get-ExtendedPath $metadata), $utf8) | ConvertFrom-Json).harnessEngineVersion
+    if ($version -isnot [string] -or $version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$') { return }
+    $binary = [IO.Path]::Combine($adapter, 'vendor\nuwax-harness', $version, 'nuwax-harness.exe')
+    Assert-NoRecoveryRedirect $binary
+    if ([IO.File]::Exists((Get-ExtendedPath $binary))) { return $version }
+  } catch {
+    return
+  }
+}
+
+function Test-ObsoleteHarnessBundle([string]$Source, [string]$Destination) {
+  if (-not $script:installedHarnessVersion) { return $false }
+  $vendorPrefix = [IO.Path]::Combine($root, 'resources\nuwax-harness-acp-ts\vendor\nuwax-harness') + '\'
+  if (-not $Destination.StartsWith($vendorPrefix, $pathComparison)) { return $false }
+  $version = $Destination.Substring($vendorPrefix.Length)
+  if ($version -eq $script:installedHarnessVersion -or $version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$') { return $false }
+  $invalid = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint
+  try {
+    if (([IO.File]::GetAttributes($Source) -band $invalid) -ne [IO.FileAttributes]::Directory) { return $false }
+    $bundleFiles = @('nuwax-harness.exe', 'codex-code-mode-host.exe', 'codex-windows-sandbox-setup.exe', 'codex-command-runner.exe', 'SHA256SUMS')
+    $entries = [IO.Directory]::GetFileSystemEntries($Source)
+    if ($entries.Length -eq 0) { return $false }
+    foreach ($entry in $entries) {
+      if ([IO.Path]::GetFileName($entry) -notin $bundleFiles -or ([IO.File]::GetAttributes($entry) -band $invalid) -ne 0) { return $false }
+    }
+    return $true
+  } catch {
+    return $false
+  }
+}
+
 function Restore-PayloadExtras([string]$Source, [string]$Destination) {
   $extendedSource = Get-ExtendedPath $Source
   $extendedDestination = Get-ExtendedPath $Destination
@@ -317,6 +353,9 @@ function Restore-PayloadExtras([string]$Source, [string]$Destination) {
   $sourceAttributes = [System.IO.File]::GetAttributes($extendedSource)
   $isDirectory = ($sourceAttributes -band [System.IO.FileAttributes]::Directory) -ne 0
   if (-not (Test-EntryExists $extendedDestination)) {
+    # Versioned Harness payload has been replaced by the new package. Leave it
+    # in recovery so the existing successful-install cleanup can retire it.
+    if ($isDirectory -and (Test-ObsoleteHarnessBundle $extendedSource $Destination)) { return }
     # Rename a missing subtree atomically, including links and reserved names.
     # A retry scans the remaining backup, so an interrupted rename is not
     # repeated and never needs to overwrite the returned entry.
@@ -467,7 +506,19 @@ if ($Action -eq 'Cleanup') {
   }
   if ($CleanupRuntime) {
     $log = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetFileNameWithoutExtension($marker) + '-cleanup.log')
-    & $cleanup *>&1 | Out-File -LiteralPath $log -Encoding utf8
+    $retrySeconds = @(5, 20, 60)
+    for ($attempt = 0; ; $attempt++) {
+      $script:recoverySharingViolation = $false
+      & $cleanup *>&1 | Out-File -LiteralPath $log -Encoding utf8 -Append:($attempt -gt 0)
+      if (-not $script:recoverySharingViolation -or $attempt -ge $retrySeconds.Count) { break }
+      "Backup retention will retry after a sharing violation in $($retrySeconds[$attempt])s." | Out-File -LiteralPath $log -Encoding utf8 -Append
+      $recoveryMutex.ReleaseMutex()
+      $mutexHeld = $false
+      Start-Sleep -Seconds $retrySeconds[$attempt]
+      try { $mutexHeld = $recoveryMutex.WaitOne(0) }
+      catch [Threading.AbandonedMutexException] { $mutexHeld = $true }
+      if (-not $mutexHeld) { break }
+    }
   } else { & $cleanup }
   exit 0
 }
@@ -819,6 +870,7 @@ if ($Action -eq 'Restore' -or $resumeRestoreBeforePrepare -or ($Action -eq 'Reco
   $conflicts = 0
   $script:payloadRestored = 0
   $script:payloadCollisions = 0
+  $script:installedHarnessVersion = if ($Action -eq 'Restore') { Get-InstalledHarnessVersion $root }
   foreach ($plan in $plans) {
     $original = [string]$plan.original
     $name = [System.IO.Path]::GetFileName($original)

@@ -1,3 +1,4 @@
+import { useLocalizedAppName } from "./hooks/useLocalizedAppName";
 import { CLIENT_SERVICE_KEYS } from "@shared/serviceNames";
 import React, {
   useState,
@@ -46,7 +47,6 @@ import {
 } from "./services/core/workspaceDir";
 import { syncConfigToServer, normalizeServerHost } from "./services/core/auth";
 import {
-  APP_DISPLAY_NAME,
   AUTH_KEYS,
   BOOT_PROBE_TIMEOUT,
   DEFAULT_FILE_SERVER_PORT,
@@ -239,6 +239,7 @@ function withTimeout<T>(
 }
 
 function App() {
+  const appDisplayName = useLocalizedAppName();
   // ============================================
   // 初始化向导状态
   // ============================================
@@ -1881,7 +1882,7 @@ function App() {
               : "app-sider"
           }
         >
-          <div className="app-sider-caption">{APP_DISPLAY_NAME}</div>
+          <div className="app-sider-caption">{appDisplayName}</div>
           <nav className="app-sider-nav">
             {menuItems
               .filter((item) => item.key !== "about")
@@ -1961,6 +1962,7 @@ function App() {
           <div className="app-content-body">
             {activeTab === "client" && (
               <ClientPage
+                appDisplayName={appDisplayName}
                 onNavigate={(tab) => setActiveTab(tab as TabKey)}
                 isWebviewLoggedIn={isAuthLoggedIn}
                 services={services}
@@ -1988,12 +1990,12 @@ function App() {
             >
               <MCPSettings isOpen={activeTab === "mcp"} />
             </div>
-            {activeTab === "settings" && <SettingsPage onOpenAuthorization={permissionGuideAvailable ? () => openPermissionOnboarding("overview") : undefined} />}
+            {activeTab === "settings" && <SettingsPage appDisplayName={appDisplayName} onOpenAuthorization={permissionGuideAvailable ? () => openPermissionOnboarding("overview") : undefined} />}
             {activeTab === "capture" && <div ref={setCapturePanelTarget} />}
             {activeTab === "dependencies" && <DependenciesPage />}
             {activeTab === "permissions" && permissionGuideAvailable && <PermissionsPage target={permissionTarget} onClose={() => { setSettingsModalOpen(false); void window.electronAPI?.permissionOnboarding?.hideDragChip?.().catch(() => undefined); }} />}
             {activeTab === "logs" && <LogViewer />}
-            {activeTab === "about" && <AboutPage webMeta={webMeta} />}
+            {activeTab === "about" && <AboutPage webMeta={webMeta} appDisplayName={appDisplayName} />}
           </div>
         </div>
       </div>

@@ -392,4 +392,32 @@ Assert (![IO.Directory]::Exists($expiredTransactionBackup.backup)) 'Detached cle
 Assert (![IO.Directory]::Exists($recovery)) 'Background cleanup retained latest backup'
 Assert ([IO.File]::ReadAllText("$install\Uninstall Nuwax.exe") -eq 'current uninstall entry must stay') 'Cleanup changed current uninstaller'
 $rows += @{ case = 'detached-cleanup-completes'; passed = $true }
+
+$retry = Seed 'detached-sharing-retry' 0
+Put "$($retry.install)\Uninstall Nuwax.exe" 'current uninstall entry must stay'
+$sha = [Security.Cryptography.SHA256]::Create()
+try { $retryHash = [BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes($retry.install.ToUpperInvariant())), 0, 12).Replace('-', '').ToLowerInvariant() }
+finally { $sha.Dispose() }
+$retryLog = Join-Path ([IO.Path]::GetTempPath()) "Nuwax-installer-recovery-active-$retryHash-cleanup.log"
+$locked = [IO.File]::Open("$($retry.backup)\entry-000000", [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+try {
+  $result = Run 'Complete' $retry.install $retry.state
+  Assert ($result.code -eq 0) ('Sharing retry dispatch failed: ' + $result.output)
+  $deadline = [DateTime]::UtcNow.AddSeconds(15)
+  $scheduled = $false
+  do {
+    try { $scheduled = [IO.File]::ReadAllText($retryLog).Contains('retry after a sharing violation') } catch { }
+    if (!$scheduled) { Start-Sleep -Milliseconds 100 }
+  } while (!$scheduled -and [DateTime]::UtcNow -lt $deadline)
+  Assert $scheduled 'Detached cleanup did not schedule a sharing-violation retry'
+  $retryMutex = [Threading.Mutex]::new($false, ('Global\NuwaxInstallerRecovery-Nuwax-installer-recovery-active-' + $retryHash))
+  try {
+    Assert ($retryMutex.WaitOne(2000)) 'Retry sleep held the installer recovery lock'
+    $retryMutex.ReleaseMutex()
+  } finally { $retryMutex.Dispose() }
+} finally { $locked.Dispose() }
+$deadline = [DateTime]::UtcNow.AddSeconds(15)
+while ([IO.Directory]::Exists($retry.backup) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+Assert (![IO.Directory]::Exists($retry.backup)) 'Backup survived after the sharing violation ended'
+$rows += @{ case = 'detached-cleanup-retries-transient-file-lock'; passed = $true }
 @{ passed = $true; cases = $rows; fixtureRoot = $fixture; realUserDataTouched = $false; fixtureRetained = $true } | ConvertTo-Json -Depth 5

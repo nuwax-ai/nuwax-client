@@ -16,7 +16,8 @@ import {
 import * as path from "path";
 import log from "electron-log";
 import type { HandlerContext } from "@shared/types/ipc";
-import { APP_DISPLAY_NAME, APP_NAME_IDENTIFIER } from "@shared/constants";
+import { APP_NAME_IDENTIFIER } from "@shared/constants";
+import { getAppDisplayName } from "../services/appDisplayName";
 import { readSetting, writeSetting } from "../db";
 import { getDomainTokenKey } from "@shared/utils/domain";
 import { t } from "../services/i18n";
@@ -452,7 +453,7 @@ export function registerSessionHandlers(ctx: HandlerContext): void {
           y: savedBounds?.y,
           minWidth: 600,
           minHeight: 400,
-          title: title || `${APP_DISPLAY_NAME} - ${t("Claw.Sessions.title")}`,
+          title: title || `${getAppDisplayName()} - ${t("Claw.Sessions.title")}`,
           icon: getIconPath(),
           webPreferences: {
             contextIsolation: true,

@@ -12,6 +12,7 @@ const mock = vi.hoisted(() => ({
   relaunch: vi.fn(),
   quit: vi.fn(),
   showItemInFolder: vi.fn(),
+  preferredLanguages: vi.fn(),
   packaged: false,
   development: false,
   exePath: "/Applications/Electron.app/Contents/MacOS/Electron",
@@ -19,6 +20,7 @@ const mock = vi.hoisted(() => ({
 vi.mock("electron", () => ({
   app: {
     getPath: () => mock.exePath,
+    getPreferredSystemLanguages: mock.preferredLanguages,
     get isPackaged() { return mock.packaged; },
     relaunch: mock.relaunch,
     quit: mock.quit,
@@ -32,7 +34,7 @@ vi.mock("electron", () => ({
   },
 }));
 vi.mock("electron-log", () => ({ default: { warn: vi.fn() } }));
-vi.mock("@shared/constants", () => ({ APP_DISPLAY_NAME: "女娲Nuwax", COMMERCIAL_PROFILE_NAME: "Nuwax Dev",
+vi.mock("@shared/constants", () => ({ APP_DISPLAY_NAME: "女娲Nuwax", APP_NAME_IDENTIFIER: "nuwax", COMMERCIAL_PROFILE_NAME: "Nuwax Dev",
   get IS_DEV_PROFILE() { return mock.development; },
 }));
 vi.mock("../db", () => ({ readSetting: mock.read, writeSetting: mock.write }));
@@ -53,6 +55,7 @@ beforeEach(async () => {
   vi.resetModules();
   mock.packaged = false;
   mock.development = false;
+  mock.preferredLanguages.mockReturnValue(["en-US"]);
   mock.exePath = "/Applications/Electron.app/Contents/MacOS/Electron";
   Object.defineProperty(process, "platform", {
     value: "darwin",
@@ -262,13 +265,17 @@ describe("permission onboarding snapshot", () => {
     });
     withPath();
   });
-  it("uses the packaged product display name without changing the dragged bundle", () => {
-    mock.packaged = true;
-    mock.exePath = "/Applications/Nuwax.app/Contents/MacOS/Nuwax";
-    expect(service.getPermissionDragIdentity("file_access")).toEqual({
-      key: "file_access", appName: "女娲Nuwax", appPath: "/Applications/Nuwax.app",
-    });
-  });
+  it.each([["zh-Hans-CN", "女娲伙伴"], ["zh-Hant-HK", "女媧夥伴"], ["ja-JP", "Nuwax"]])(
+    "uses the packaged system label in %s without changing the dragged bundle",
+    (language, name) => {
+      mock.packaged = true;
+      mock.preferredLanguages.mockReturnValue([language]);
+      mock.exePath = "/Applications/Nuwax.app/Contents/MacOS/Nuwax";
+      expect(service.getPermissionDragIdentity("file_access")).toEqual({
+        key: "file_access", appName: name, appPath: "/Applications/Nuwax.app",
+      });
+    },
+  );
   it("rejects drag chip requests without a resolvable identity", async () => {
     expect(await service.showPermissionDragChip("screen_recording")).toBe(false);
     expect(await service.showPermissionDragChip("__proto__" as any)).toBe(false);

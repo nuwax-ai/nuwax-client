@@ -12,6 +12,13 @@ function Assert-RecoveryCleanupMayContinue {
   } finally { if ($held) { $script:recoveryForegroundMutex.ReleaseMutex() } }
 }
 
+function Test-RecoverySharingViolation([Exception]$Failure) {
+  for ($current = $Failure; $current; $current = $current.InnerException) {
+    if ($current -is [IO.IOException] -and ($current.HResult -band 0xffff) -in @(32, 33)) { return $true }
+  }
+  return $false
+}
+
 function Stop-LegacyRecoveryRetention([string]$InstallRoot) {
   # Older releases cannot yield. Match only the detached runtime created by
   # Start-RecoveryRetention, including its owner, exact arguments and process
@@ -229,9 +236,12 @@ public static class NuwaxRecoveryRetentionIO {
     public int InaccessibleEntries;
     public string FirstError;
     public bool Removed;
+    public bool SharingViolation;
     public void RecordError(Exception error) {
       InaccessibleEntries++;
       if (FirstError == null) FirstError = error.Message;
+      int code = error.HResult & 0xffff;
+      if (error is IOException && (code == 32 || code == 33)) SharingViolation = true;
     }
   }
   static void RemoveArchivedFile(string file) {
@@ -443,11 +453,12 @@ function Invoke-RecoveryRetention([string]$InstallRoot) {
   Initialize-RecoveryRetentionIO
   Assert-NoRecoveryRedirect $PayloadInventoryPath
   $currentInventory = [IO.File]::ReadAllText($PayloadInventoryPath, $utf8) | ConvertFrom-Json
-  $backup = @{ deleted = 0; retained = 0; deletedBytes = [long]0 }
-  $archive = @{ deleted = 0; retained = 0; deletedBytes = [long]0; remainingBytes = [long]0; inaccessibleEntries = 0 }
+  $backup = @{ deleted = 0; retained = 0; deletedBytes = [long]0; sharingViolation = $false }
+  $archive = @{ deleted = 0; retained = 0; deletedBytes = [long]0; remainingBytes = [long]0; inaccessibleEntries = 0; sharingViolation = $false }
   Invoke-RecoveryRetentionPass $InstallRoot $recoveryParent $currentInventory $backup
   # Enumerate after the backup pass so this also processes newly created archives.
   Invoke-RecoveryRetentionPass $InstallRoot $recoveryParent $currentInventory $archive -Preserved
+  $script:recoverySharingViolation = $backup.sharingViolation -or $archive.sharingViolation
   Write-Output "Preserved cleanup: deleted=$($archive.deleted) retained=$($archive.retained) deletedBytes=$($archive.deletedBytes) measuredRemainingBytes=$($archive.remainingBytes) inaccessibleEntries=$($archive.inaccessibleEntries)"
   Write-Output "Backup retention: deleted=$($backup.deleted) protected=$($backup.retained) deletedBytes=$($backup.deletedBytes); all completed backups eligible, including the latest."
 }
@@ -508,6 +519,7 @@ function Invoke-RecoveryRetentionPass([string]$InstallRoot, [string]$RecoveryPar
         $Totals.deletedBytes += $result.DeletedBytes
         $Totals.remainingBytes += $result.RemainingBytes
         $Totals.inaccessibleEntries += $result.InaccessibleEntries
+        if ($result.SharingViolation) { $Totals.sharingViolation = $true }
         if ($result.Removed) {
           $Totals.deleted++
           Write-Output "Preserved archive deleted: $plainFolder; deletedBytes=$($result.DeletedBytes)"
@@ -548,6 +560,7 @@ function Invoke-RecoveryRetentionPass([string]$InstallRoot, [string]$RecoveryPar
     } catch {
       Assert-RecoveryCleanupMayContinue
       $Totals.retained++
+      if (Test-RecoverySharingViolation $_.Exception) { $Totals.sharingViolation = $true }
       if ($Preserved) { $Totals.inaccessibleEntries++ }
       Write-Output "$label retained: $plainFolder; $($_.Exception.Message)"
     }

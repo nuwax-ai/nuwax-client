@@ -37,6 +37,20 @@ describe("commercial webview language mirror", () => {
     expect(changeLanguage).toHaveBeenCalledWith("en-us");
     expect(setLang).not.toHaveBeenCalled();
   });
+  it("uses the current application name even with a cached login hint from before the rename", async () => {
+    settings.set("nuwax.webview_lang", "zh-cn");
+    settings.set("i18n.lang_map_cache_lang", "zh-cn");
+    settings.set("i18n.lang_map_cache_at", Date.now().toString());
+    settings.set("i18n.lang_map_cache", JSON.stringify({
+      "Claw.Client.loginInNuwaxHint": "请在女娲Nuwax主窗口完成登录",
+    }));
+
+    const lang = await import("./i18n");
+    await lang.initI18n();
+
+    expect(lang.t("Claw.Client.loginInDesktopAppHint", { appName: "女娲伙伴" }))
+      .toBe("请在女娲伙伴主窗口完成登录");
+  });
   it("switches both directions and keeps unsupported fallback within shell", async () => {
     const lang = await import("./i18n");
     await lang.setCurrentLang("en-US");

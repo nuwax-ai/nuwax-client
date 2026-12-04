@@ -1058,7 +1058,7 @@ describe("语言同步（webview 多语言 → 壳）", () => {
 
     const changed = sent.find(([c]) => c === "nuwax:lang-changed");
     expect(changed).toBeDefined();
-    expect(changed![1]).toEqual({ lang: "en-us" });
+    expect(changed![1]).toEqual({ lang: "en-us", sourceLang: "en-US" });
     expect(settings.get("nuwax.webview_lang")).toBe("en-us");
     expect(mocks.setMainLang).toHaveBeenCalledOnce();
     expect(mocks.setMainLang).toHaveBeenCalledWith("en-us");
@@ -1071,9 +1071,21 @@ describe("语言同步（webview 多语言 → 壳）", () => {
     emitters.get("nuwax:lang-sync")?.[0](senderEvent(GW_ORIGIN), { lang: "ja-JP" });
 
     expect(settings.get("nuwax.webview_lang")).toBe("ja-jp");
-    expect(sent).toContainEqual(["nuwax:lang-changed", { lang: "zh-cn" }]);
+    expect(sent).toContainEqual(["nuwax:lang-changed", { lang: "zh-cn", sourceLang: "ja-JP" }]);
     expect(mocks.setMainLang).not.toHaveBeenCalled();
-    expect(mocks.trayRefresh).not.toHaveBeenCalled();
+    expect(mocks.trayRefresh).toHaveBeenCalledOnce();
+  });
+
+  it("繁体语言的脚本和地区同时上报时，壳使用对应繁体词典", () => {
+    const sent: [string, unknown][] = [];
+    mainWindowSender = (c, p) => sent.push([c, p]);
+
+    emitters.get("nuwax:lang-sync")?.[0](senderEvent(GW_ORIGIN), { lang: "zh-Hant-HK" });
+
+    expect(getMainLang()).toBe("zh-hk");
+    expect(sent).toContainEqual([
+      "nuwax:lang-changed", { lang: "zh-hk", sourceLang: "zh-Hant-HK" },
+    ]);
   });
 
   it("非法/空语言 → 不转发", () => {

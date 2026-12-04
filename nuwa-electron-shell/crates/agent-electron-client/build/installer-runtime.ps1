@@ -2,8 +2,10 @@
 # capabilities: a signed script may be allowed by policy where inline code is not.
 $ErrorActionPreference = 'Stop'
 try {
-  if ($PSVersionTable.PSVersion -lt [version]'5.1') {
-    throw 'Windows PowerShell 5.1 or later is required.'
+  # Windows 10 1511 includes Windows PowerShell 5.0. Keep the capability
+  # checks below so accepting that version does not bypass the runtime probe.
+  if ($PSVersionTable.PSVersion -lt [version]'5.0') {
+    throw 'Windows PowerShell 5.0 or later is required.'
   }
   # Use absolute framework references: NSIS extracts a native System.dll beside
   # this script, which must not be resolved as a managed framework dependency.
