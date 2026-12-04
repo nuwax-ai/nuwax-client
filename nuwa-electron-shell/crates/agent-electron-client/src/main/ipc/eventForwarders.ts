@@ -2,10 +2,8 @@ import { agentService } from "../services/engines/unifiedAgent";
 import type { UnifiedSessionMessage } from "../services/engines/unifiedAgent";
 import { pushSseEvent } from "../services/computerServer";
 import {
-  clearSsePromptActive,
-  closeSseClientsForSession,
   markSsePromptActive,
-  shouldCloseSseAfterPromptEnd,
+  settleSsePromptEnd,
 } from "../services/computer/sseManager";
 import { firstTokenTrace } from "../services/engines/perf/firstTokenTrace";
 import type { HandlerContext } from "@shared/types/ipc";
@@ -177,10 +175,9 @@ export function registerEventForwarders(ctx: HandlerContext): void {
     };
     ctx.getMainWindow()?.webContents.send("computer:progress", event);
     pushSseEvent(data.sessionId, data.reason || "end_turn", event);
-    clearSsePromptActive(data.sessionId);
-    if (shouldCloseSseAfterPromptEnd(data.reason)) {
-      closeSseClientsForSession(data.sessionId);
-    }
+    // Live clients got the event and are closed; with no client connected the
+    // buffered terminal event is kept for the late progress stream.
+    settleSsePromptEnd(data.sessionId, data.reason);
   };
   agentService.on("computer:promptEnd", promptEndHandler);
   registeredHandlers.push({
