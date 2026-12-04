@@ -200,7 +200,8 @@ nav {
   opacity: 0;
 }
 #toolbar .closeTab svg,
-#toolbar #closeTab svg {
+#toolbar #closeTab svg,
+#toolbar #reloadIcon {
   width: 16px;
   height: 16px;
 }
