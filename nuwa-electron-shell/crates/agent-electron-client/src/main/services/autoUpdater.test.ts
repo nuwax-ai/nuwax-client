@@ -1985,6 +1985,44 @@ describe("Windows / macOS 可选一键更新策略", () => {
     expect(mockWindowsCommit).toHaveBeenCalledOnce();
   });
 
+  it("下载时网络变化后自动重试，不显示中间错误并在成功后显示已下载", async () => {
+    mockLinux();
+    const { mod } = await setup(false);
+    mockUpdaterDownloadUpdate.mockImplementationOnce(async () => {
+      const error = new Error("net::ERR_NETWORK_CHANGED");
+      emit("error", error);
+      throw error;
+    }).mockImplementationOnce(async () => {
+      emit("update-downloaded", { version: "0.9.5", downloadedFile: "/cache/update.deb" });
+    });
+
+    const download = mod.downloadUpdate();
+    await vi.waitFor(() => expect(mockUpdaterDownloadUpdate).toHaveBeenCalledTimes(1));
+    expect(mod.getUpdateState()).toMatchObject({ status: "downloading", error: undefined });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await download).toEqual({ success: true });
+    expect(mockUpdaterDownloadUpdate).toHaveBeenCalledTimes(2);
+    expect(mod.getUpdateState()).toMatchObject({ status: "downloaded", error: undefined });
+  });
+
+  it("网络持续变化时最多重试三次并报告错误", async () => {
+    mockLinux();
+    const { mod, cleanup } = await setup(false);
+    mockUpdaterDownloadUpdate.mockImplementation(async () => {
+      const error = new Error("net::ERR_NETWORK_CHANGED");
+      emit("error", error);
+      throw error;
+    });
+
+    const download = mod.downloadUpdate();
+    await vi.waitFor(() => expect(mockUpdaterDownloadUpdate).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(3_500);
+    expect(await download).toEqual({ success: false, error: "net::ERR_NETWORK_CHANGED" });
+    expect(mockUpdaterDownloadUpdate).toHaveBeenCalledTimes(4);
+    expect(mod.getUpdateState()).toMatchObject({ status: "error", error: "net::ERR_NETWORK_CHANGED" });
+    expect(cleanup).not.toHaveBeenCalled();
+  });
+
   it("macOS 未启用策略时保持分步安装", async () => {
     mockDarwin();
     const { mod, cleanup } = await setup(false);

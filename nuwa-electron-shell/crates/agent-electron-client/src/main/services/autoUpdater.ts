@@ -73,6 +73,11 @@ const OSS_DEV_LATEST_JSON_URL = `${OSS_BASE}/dev/latest.json`;
 
 /** Squirrel.Mac 在只读卷（如从「下载」直接打开）上无法就地更新时的错误信息特征 */
 const READ_ONLY_VOLUME_ERROR_SUBSTR = "read-only volume";
+const NETWORK_CHANGE_RETRY_DELAYS_MS = [500, 1_000, 2_000];
+
+function isNetworkChangeError(error: Error): boolean {
+  return /\bERR_NETWORK_CHANGED\b/.test(error?.message ?? "");
+}
 
 function isReadOnlyVolumeError(err: Error): boolean {
   return err?.message?.includes(READ_ONLY_VOLUME_ERROR_SUBSTR) ?? false;
@@ -985,6 +990,8 @@ export function initAutoUpdater(
   autoUpdater.on("error", (err: Error) => {
     log.error("[AutoUpdater] Error:", err.message);
     if (suppressUpdaterStatusEvents) return;
+    // downloadUpdate 的异常处理负责重试和最终报错，避免中间错误闪到界面。
+    if (downloadTask && isNetworkChangeError(err)) return;
     if (currentState.status === "installing") updateTask = null;
     setState({
       status: "error",
@@ -1466,7 +1473,18 @@ async function doDownloadOnlyUpdate(automatic: boolean): Promise<UpdateResult> {
     deferMacNativeUpdate = automatic && process.platform === "darwin" && usesOneClickUpdate();
     if (deferMacNativeUpdate) autoUpdater.autoInstallOnAppQuit = false;
     try {
-      await autoUpdater.downloadUpdate();
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await autoUpdater.downloadUpdate();
+          break;
+        } catch (error: any) {
+          const delay = NETWORK_CHANGE_RETRY_DELAYS_MS[attempt];
+          if (!isNetworkChangeError(error) || delay === undefined) throw error;
+          log.warn(`[AutoUpdater] Network changed during download; retrying in ${delay}ms`);
+          setState({ status: "downloading", progress: undefined, error: undefined });
+          await new Promise<void>((resolve) => setTimeout(resolve, delay));
+        }
+      }
     } finally {
       deferMacNativeUpdate = false;
     }
