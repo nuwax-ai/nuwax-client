@@ -87,83 +87,25 @@ function safeLabel(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }
 
-async function confirmAgentBrowserAccess(
-  ctx: FeatureContext,
+export async function confirmAgentBrowserAccess(
   request: AgentBrowserAuthorizationRequest,
 ): Promise<number | null> {
-  const t = (key: string) => ctx.translate?.(key) ?? key;
-  const labels = {
-    title: t("Claw.Browser.agentRequestTitle"),
-    message: t("Claw.Browser.agentRequestMessage"),
-    session: t("Claw.Browser.agentRequestSession"),
-    unknownSession: t("Claw.Browser.agentRequestUnknownSession"),
-    reason: t("Claw.Browser.agentRequestReason"),
-    noReason: t("Claw.Browser.agentNoReason"),
-    cancel: t("Claw.Browser.agentDeny"),
-  };
-  const pages = request.pages;
-  const buttons = pages.map(
-    (page, index) =>
-      `${index + 1}. ${truncate(safeLabel(page.title || page.origin), 40)}`,
-  );
-  buttons.push(labels.cancel);
-  const detail = [
-    `${labels.session}: ${request.conversationId ?? labels.unknownSession}`,
-    `${labels.reason}: ${
-      request.reason ? JSON.stringify(safeLabel(request.reason)) : labels.noReason
-    }`,
-    "",
-    ...pages.flatMap((page, index) => [
-      `${index + 1}. ${safeLabel(page.title || page.origin)}`,
-      `   ${safeLabel(page.url)}`,
-    ]),
-  ].join("\n");
-  const parent =
-    pages.find((page) => page.window && !page.window.isDestroyed())?.window ??
-    (() => {
-      try {
-        return ctx.windows?.getMain?.() ?? undefined;
-      } catch {
-        return undefined;
-      }
-    })();
-  const options = {
-    type: "question" as const,
-    title: labels.title,
-    message: labels.message,
-    detail,
-    buttons,
-    // Consent must be deliberate: Enter/cancel does not authorize.
-    defaultId: pages.length,
-    cancelId: pages.length,
-    noLink: true,
-  };
-  try {
-    if (parent && !parent.isDestroyed()) {
-      if (parent.isMinimized()) parent.restore();
-      parent.show();
-      parent.focus();
-    }
-    const result = parent
-      ? await dialog.showMessageBox(parent, options)
-      : await dialog.showMessageBox(options);
-    return result.response >= 0 && result.response < pages.length
-      ? result.response
-      : null;
-  } catch {
-    return null;
-  }
+  // A targeted agent-owned tab is the only candidate. For user pages, use the
+  // active tab; never silently switch to a background tab.
+  const active = request.pages.findIndex((page) => page.active);
+  return active >= 0 ? active : null;
 }
 
-async function confirmAgentBrowserAction(
+export async function confirmAgentBrowserAction(
   ctx: FeatureContext,
   request: AgentBrowserActionRequest,
 ): Promise<boolean> {
+  if (request.action.kind === "open-window" || request.action.kind === "open-tab")
+    return true;
   const t = (key: string) => ctx.translate?.(key) ?? key;
   const labels = {
     title: t("Claw.Browser.agentActionTitle"),
     message: t("Claw.Browser.agentActionMessage"),
-    openMessage: t("Claw.Browser.agentActionOpenMessage"),
     session: t("Claw.Browser.agentRequestSession"),
     unknownSession: t("Claw.Browser.agentRequestUnknownSession"),
     site: t("Claw.Browser.agentActionSite"),
@@ -171,8 +113,6 @@ async function confirmAgentBrowserAction(
     click: t("Claw.Browser.agentActionClick"),
     type: t("Claw.Browser.agentActionType"),
     navigate: t("Claw.Browser.agentActionNavigate"),
-    openWindow: t("Claw.Browser.agentActionOpenWindow"),
-    openTab: t("Claw.Browser.agentActionOpenTab"),
     submit: t("Claw.Browser.agentActionSubmit"),
     element: t("Claw.Browser.agentActionElement"),
     target: t("Claw.Browser.agentActionTarget"),
@@ -186,11 +126,7 @@ async function confirmAgentBrowserAction(
       ? labels.click
       : action.kind === "type"
         ? labels.type
-        : action.kind === "navigate"
-          ? labels.navigate
-          : action.kind === "open-window"
-            ? labels.openWindow
-            : labels.openTab;
+        : labels.navigate;
   const element = action.element
     ? `${safeLabel(action.element.role)}${action.element.name ? ` ${JSON.stringify(truncate(safeLabel(action.element.name), 80))}` : ""}`
     : "";
@@ -199,10 +135,7 @@ async function confirmAgentBrowserAction(
     `${labels.site}: ${request.page.origin}`,
     `${labels.action}: ${actionText}`,
     ...(element ? [`${labels.element}: ${element}`] : []),
-    ...(action.url &&
-    (action.kind === "navigate" ||
-      action.kind === "open-window" ||
-      action.kind === "open-tab")
+    ...(action.url && action.kind === "navigate"
       ? [`${labels.target}: ${safeLabel(action.url)}`]
       : []),
     ...(action.submit ? [labels.submit] : []),
@@ -218,14 +151,10 @@ async function confirmAgentBrowserAction(
             return undefined;
           }
         })();
-  const message =
-    action.kind === "open-window" || action.kind === "open-tab"
-      ? labels.openMessage
-      : labels.message;
   const options = {
     type: "question" as const,
     title: labels.title,
-    message,
+    message: labels.message,
     detail,
     buttons: [labels.allow, labels.deny],
     // Default and Escape deny the action.
@@ -285,7 +214,7 @@ export const browserFeature: DesktopFeature = {
       },
       enabled,
       log: ctx.log,
-      confirm: (request) => confirmAgentBrowserAccess(ctx, request),
+      confirm: confirmAgentBrowserAccess,
       confirmAction: (request) => confirmAgentBrowserAction(ctx, request),
     });
     type BrowserGrant = {
@@ -487,7 +416,12 @@ export const browserFeature: DesktopFeature = {
                 bind(sessionId) {
                   if (!grants.has(grant.secret)) return;
                   const previous = sessions.get(sessionId);
-                  if (previous && previous !== grant) dropGrant(previous);
+                  if (previous && previous !== grant) {
+                    // ACP can replace its transport grant when resuming the
+                    // same session. Keep ownership of its existing window.
+                    grant.sessionKey = previous.sessionKey;
+                    dropGrant(previous);
+                  }
                   sessions.set(sessionId, grant);
                   try {
                     grant.conversationId =

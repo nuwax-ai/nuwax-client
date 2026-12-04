@@ -386,7 +386,7 @@ export class AgentBrowserController {
     if (choice === null || choice < 0 || choice >= candidates.length)
       throw new AgentBrowserError(
         "denied",
-        "The user did not authorize agent control of a browser tab.",
+        "No active browser tab is available for agent control.",
       );
 
     if (this.disposed || this.options.enabled?.() === false)
@@ -431,7 +431,7 @@ export class AgentBrowserController {
       this.revoke(binding, "debuggerDetached");
       throw new AgentBrowserError(
         "debuggerUnavailable",
-        "The tab cannot be inspected. Close DevTools for this tab and ask the user to authorize it again.",
+        "The tab cannot be inspected. Close DevTools for this tab and request access again.",
       );
     }
     const settledOrigin = httpOrigin(current.contents.getURL());
@@ -503,7 +503,7 @@ export class AgentBrowserController {
     if (!binding)
       throw new AgentBrowserError(
         "noAuthorization",
-        "No tab is authorized for this session. A previous authorization may have ended after navigation, a new tab, user stop or disconnect. Call nuwax_browser_request_access and wait for the user to allow a tab again.",
+        "No tab is authorized for this session. A previous authorization may have ended after navigation, a new tab, user stop or disconnect. Call nuwax_browser_request_access again.",
       );
     this.assertLive(binding);
 
@@ -918,7 +918,7 @@ export class AgentBrowserController {
       this.revoke(binding, "crossOrigin");
       throw new AgentBrowserError(
         "reauthRequired",
-        "The page left the authorized site. Agent control ended; ask the user to authorize the destination tab again.",
+        "The page left the authorized site. Agent control ended; request access to the destination tab again.",
       );
     }
     if (!binding.contents.debugger.isAttached()) {

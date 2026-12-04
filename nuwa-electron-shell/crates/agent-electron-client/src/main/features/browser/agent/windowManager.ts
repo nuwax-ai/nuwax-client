@@ -282,7 +282,7 @@ export class AgentWindowManager {
         if (!this.options.windows.agentWindowFor(sessionKey, windowId))
           throw new AgentBrowserError(
             "noWindow",
-            "No agent window is open. Call nuwax_browser_open_window first.",
+            "No dedicated browser window matches this request. Run nuwax_browser_list_tabs without a windowId to check this session's window.",
           );
         await this.confirmOpen(input, "open-tab", target);
         this.assertActive(input);
@@ -306,7 +306,9 @@ export class AgentWindowManager {
         if (!list)
           throw new AgentBrowserError(
             "noWindow",
-            "No agent window is open. Call nuwax_browser_open_window first.",
+            windowId
+              ? "This windowId is unavailable to the current session. Try nuwax_browser_list_tabs without a windowId."
+              : "This session has no dedicated browser window. Other browser windows may still be open. Call nuwax_browser_open_window to create a window for this session.",
           );
         const tabs = list.tabs.map((tab) => {
           const page = this.options.windows.resolveOwnedAgentPage(

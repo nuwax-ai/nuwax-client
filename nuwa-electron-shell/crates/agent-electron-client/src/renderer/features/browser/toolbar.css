@@ -132,11 +132,8 @@ nav {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 0 1 160px;
-  width: 160px;
-  min-width: 64px;
-  max-width: 160px;
-  container-type: inline-size;
+  flex: 0 0 200px;
+  width: 200px;
   height: 34px;
   padding: 1px 3px;
   border: 1px solid var(--line);
@@ -177,20 +174,6 @@ nav {
   margin-right: 5px;
   color: var(--muted);
 }
-@container (max-width: 90px) {
-  .tabTitle {
-    display: none;
-  }
-  #toolbar .browserTab .selectTab {
-    justify-content: center;
-  }
-  #toolbar .browserTab .tabIcon {
-    margin-right: 0;
-  }
-  #toolbar .browserTab .closeTab {
-    left: calc(50% - 15px);
-  }
-}
 #toolbar .closeTab,
 #toolbar #closeTab {
   position: absolute;
@@ -225,9 +208,8 @@ nav {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 0 1 220px;
-  max-width: 220px;
-  min-width: 180px;
+  flex: 0 0 200px;
+  width: 200px;
   height: 34px;
   padding: 1px 3px;
   border: 1px solid var(--line);
@@ -237,17 +219,12 @@ nav {
   gap: 1px;
 }
 #toolbar #reload {
-  width: 0;
-  min-width: 0;
   opacity: 0;
-  overflow: hidden;
   pointer-events: none;
 }
 #pageIdentity:hover #reload,
 #pageIdentity:focus-within #reload,
 #pageIdentity[data-loading="true"] #reload {
-  width: 30px;
-  min-width: 30px;
   opacity: 1;
   pointer-events: auto;
 }

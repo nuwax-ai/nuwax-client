@@ -10,7 +10,7 @@ export const AGENT_BROWSER_TOOLS = [
   {
     name: "nuwax_browser_request_access",
     description:
-      "Ask the user to authorize one ordinary tab in the Nuwax built-in browser. The user explicitly approves the tab in a native dialog; do not ask for passwords or try to bypass it. Returns the authorized page origin, title and tabId when it is in your own agent window. Pass tabId from nuwax_browser_list_tabs to target your own active tab; without tabId the user chooses among ordinary user tabs. Agent-owned windows are never listed as user tabs. If this session already controls a tab, it returns that tab; call nuwax_browser_release_access before choosing another.",
+      "Request access to one ordinary tab in the Nuwax built-in browser. Access is granted automatically for the current turn. Returns the page origin, title and tabId when it is in your own agent window. Pass tabId from nuwax_browser_list_tabs to target your own active tab; without tabId the first available active ordinary user tab is selected. Agent-owned windows are never listed as user tabs. If this session already controls a tab, it returns that tab; call nuwax_browser_release_access before choosing another.",
     inputSchema: {
       type: "object",
       properties: {
@@ -18,7 +18,7 @@ export const AGENT_BROWSER_TOOLS = [
           type: "string",
           maxLength: 500,
           description:
-            "Short reason shown to the user, e.g. what task needs the page.",
+            "Short reason for accessing the page, e.g. what task needs it.",
         },
         tabId: {
           type: "string",
@@ -134,7 +134,7 @@ export const AGENT_BROWSER_TOOLS = [
   {
     name: "nuwax_browser_navigate",
     description:
-      "Navigate the authorized tab to an HTTP(S) URL on the same site. The user must approve every navigation in a native dialog; if declined, stop and do not retry. Cross-site navigation is refused until the user authorizes the destination; redirects that leave the site also end control.",
+      "Navigate the authorized tab to an HTTP(S) URL on the same site. The user must approve every navigation in a native dialog; if declined, stop and do not retry. Cross-site navigation is refused; redirects that leave the site also end control.",
     inputSchema: {
       type: "object",
       properties: {
@@ -147,7 +147,7 @@ export const AGENT_BROWSER_TOOLS = [
   {
     name: "nuwax_browser_open_window",
     description:
-      "Open or reuse the agent's own dedicated browser window and load an HTTP(S) URL in a new tab. The user must approve the exact URL in a native dialog before it loads. One dedicated window per agent session; user windows and other agent sessions' windows are never accessible. The tool returns opaque windowId and tabId values. Opening the tab does not grant page access: use nuwax_browser_request_access with its tabId before observing or acting.",
+      "Open or reuse the agent's own dedicated browser window and load an HTTP(S) URL in a new tab without a confirmation dialog. One dedicated window per agent session; user windows and other agent sessions' windows are never accessible. The tool returns opaque windowId and tabId values. Opening the tab does not grant page access: use nuwax_browser_request_access with its tabId before observing or acting.",
     inputSchema: {
       type: "object",
       properties: {
@@ -172,7 +172,7 @@ export const AGENT_BROWSER_TOOLS = [
   {
     name: "nuwax_browser_open_tab",
     description:
-      "Open a new tab in the agent's own dedicated browser window and load an HTTP(S) URL. The user must approve the exact URL before it loads. Requires an existing agent window; use nuwax_browser_open_window first. The new tab becomes active and invalidates the previous page authorization.",
+      "Open a new tab in the agent's own dedicated browser window and load an HTTP(S) URL without a confirmation dialog. Requires an existing agent window; use nuwax_browser_open_window first. The new tab becomes active and invalidates the previous page authorization.",
     inputSchema: {
       type: "object",
       properties: {
