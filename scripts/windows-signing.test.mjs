@@ -35,6 +35,29 @@ test('SimplySign batch recovery keeps verified progress without accepting an uns
   const changed = pe(true); changed[400] ^= 1; write('Nuwax.exe', changed);
   assert.throws(() => signing.verifyTree(dir, baseline, { requireSignatures: false }), /PE code differs/);
 }));
+test('parallel signing gives each file to one worker and waits for every worker on failure', async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'nuwax-sign-workers-'));
+  const starts = [];
+  const main = 'C:/app/Nuwax.exe';
+  try {
+    const job = signer.signInBatches([main, 'C:/app/helper.exe', 'C:/App/HELPER.exe', 'C:/app/runtime.ps1'],
+      { work, tool: 'signtool', force: [main] }, async args => {
+        const plan = JSON.parse(fs.readFileSync(args[args.indexOf('-FilesJson') + 1], 'utf8'));
+        await new Promise((resolve, reject) => starts.push({ plan, resolve, reject }));
+      });
+    assert.equal(starts.length, 3);
+    assert.equal(new Set(starts.flatMap(worker => worker.plan.files)).size, 3);
+    assert.deepEqual(starts.flatMap(worker => worker.plan.force), [main]);
+    const rejected = assert.rejects(job, /1 signing batches failed/);
+    starts[0].reject(new Error('signer unavailable'));
+    starts[1].resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(fs.readdirSync(work).length, 1);
+    starts[2].resolve();
+    await rejected;
+    assert.deepEqual(fs.readdirSync(work), []);
+  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+});
 test('signing accepts certificate changes and rejects modified data, missing files and extras', () => fixture((dir, write) => {
   write('Nuwax.exe', pe(true)); write('data.txt', 'original'); const baseline = signing.inventory(dir);
   const signed = pe(true); signed[signed.length - 1] = 22; write('Nuwax.exe', signed); signing.verifyTree(dir, baseline);

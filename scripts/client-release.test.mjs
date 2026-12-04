@@ -502,6 +502,20 @@ test('--stage sign signs without dispatching sync, and is a no-op when already s
   assert.equal(resumed.stage, 'sign');
   assert.equal(done.calls.some(([type, command]) => type === 'exec' && command === 'ssh'), false);
 });
+test('stable signs as soon as its successful Windows job has uploaded the Windows assets', async () => {
+  const f = fixture({ signed: false, publicRelease: false });
+  f.state.builds[0].status = 'in_progress';
+  f.state.buildResult = { status: 'in_progress', jobs: [
+    { name: 'Build Electron (windows-latest x64)', status: 'completed', conclusion: 'success' },
+    { name: 'Build Electron (macos-26-intel x64)', status: 'in_progress' },
+  ] };
+  f.data.delete('build-manifest-macos-x64.json');
+  const result = await f.run();
+  assert.equal(result.stage, 'sign');
+  assert.ok(f.calls.some(call => call[0] === 'exec' && call[1] === 'ssh'));
+  await assert.rejects(f.run({ stage: 'sync' }), /等待超时/);
+  assert.ok(!f.calls.some(call => call[0] === 'exec' && call[1] === 'gh' && call[2] === 'workflow'));
+});
 
 test('--stage sync refuses an unsigned stable release and dispatches for a signed one', async () => {
   const unsigned = fixture({ signed: false, publicRelease: false });

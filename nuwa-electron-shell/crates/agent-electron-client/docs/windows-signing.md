@@ -4,7 +4,7 @@
 
 ## 标准流程
 
-从仓库根运行 `npm run release -- --version X.Y.Z --stage sign`。发布入口核对目标 tag、五平台来源和 unsigned 安装包哈希，再把本仓已提交的签名工具交给 win-pc。SimplySign 手机认证仍由人工完成。
+从仓库根运行 `npm run release -- --version X.Y.Z --stage sign`。Windows x64 构建成功后，发布入口核对目标 tag、构建来源和 unsigned 安装包哈希，再把当前发布工具提交中的签名脚本交给签名机。SimplySign 手机认证由人工完成。
 
 安装包验收通过后，再执行 `npm run release -- --tag vX.Y.Z --stage sync`。Beta Windows 包使用 CI 原产 unsigned EXE，不经过人工签名步骤。
 
@@ -25,7 +25,7 @@
 
 ## GitHub CLI 找不到或未认证
 
-在 win-pc 的实际 Git Bash 签名会话检查 `gh --version` 与认证状态。桌面、SSH 和 Git Bash 的 PATH 可能不同；签名入口会按本仓配置传入 GitHub CLI 路径。修复该会话的可执行文件路径后续跑同一 tag，不重新生成安装包。
+在签名机的 Git Bash 会话检查 `gh --version` 与认证状态。签名入口会传入仓库配置的 GitHub CLI 路径。修复路径后可用同一 tag 续跑并复验已有安装包。
 
 ## SimplySign 与时间戳失败
 

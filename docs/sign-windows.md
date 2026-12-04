@@ -66,21 +66,19 @@ npm run sign:win -- <version>
   历史外层签名包保留原来的 PE 来源校验；缺少内层签名输入的旧构建不能使用新签名流程，须先重新构建。
 - 排障（Release 资产名对照、gh 找不到等）见客户端 windows-signing.md 同名章节。
 
-## SSH 远程签名：只下载、签名、上传
+## SSH 远程签名
 
-从 mac 运行外层 `npm run release`。正式包先由 GitHub Actions 构建，外层核对目标 tag/SHA、五平台来源及 Windows unsigned 清单，再通过 SSH 将**本仓当前自动化提交中的签名工具**传给 `win-pc`。工具通过 stdin 传输，避免 Windows 命令长度限制。
+从 Mac 运行 `npm run release`。Windows x64 构建成功后，发布命令核对目标 tag、源码 SHA 和 Windows 构建清单，通过 SSH 把当前发布工具提交中的签名脚本传给 `win-sign`。其他平台可继续构建，正式同步仍需五平台构建成功。
 
 Windows 端只执行以下安装包步骤：
 
 1. 按目标 tag 下载构建清单、签名输入及 unsigned EXE，核对来源 SHA 与每个输入的 CI SHA256。
 2. 在私有目录中按上述顺序完成内层签名、NSIS 封装和最终验签；SimplySign 手机认证仍由用户完成。
-3. 上传已验签 EXE 和验签记录后才删除 unsigned 资产。失败保留原始输入和部分签名进度；
-   同 tag/SHA 重跑时先逐文件比对 CI 原文，再跳过已有效签名的文件，不把缓存当作新基线。
+3. 上传已验签 EXE 和验签记录。CI 原始 unsigned EXE 保留用于同步时的独立来源核验。
 
-签名机不检出应用源码、不初始化子模块、不编译应用，也不清理开发 worktree。
-NSIS 使用 CI 输入中固定的安装脚本和工具版本重新封装，工具缓存为任务私有副本。
-临时编排工具结束后移除，安装包输入与验证记录保留在 `/c/tmp/nuwax-sign/<tag>-<source SHA 前12位>/`。
-真实安装验收和 OSS/S3 同步仍属于外层发布流程。
+内层文件默认分 3 批并行签名，每个文件通过签名和时间戳校验后才替换原文件。时间戳服务短暂失败会自动重试两次。可以用 `SIGN_WINDOWS_JOBS=1` 切为串行，或在 `1–8` 范围内调整并行数。
+
+同 tag、同 SHA 重跑会核对已缓存文件的 CI 来源，并复用有效签名。已经封装的签名安装器会先完整复验，再上传安装器和报告。如果缓存的安装器确实需要重做，可用 `SIGN_WINDOWS_REPACKAGE=1` 续跑。输入、签名进度与报告位于 `/c/tmp/nuwax-sign/<tag>-<source SHA 前12位>/`。
 
 ```bash
 npm run release -- --version 3.0.10 --stage sign
@@ -92,7 +90,7 @@ npm run release -- --tag v3.0.10 --stage sync
 
 stable 默认停在签名阶段并保留 Draft。`--stage sync` 缺签名资产时会拒绝；beta 不使用 `--stage sign`。`--channel` 仅作版本/tag 的一致性校验。发布说明使用已提交的 `release-notes/<tag>.md`，历史 tag 续跑不得修改其源码和说明。
 
-签名机一次性环境：`gh auth login`、SimplySign Desktop、Windows SDK signtool 与 Node。SSH 会话须显式加入 `/c/Program Files/GitHub CLI`，编排已内置；证书环境由现有 Git Bash 登录环境提供，密钥不进入仓库或日志。
+签名机需要 GitHub CLI 登录、SimplySign Desktop、Windows SDK SignTool、Node、Git Bash，以及支持 NSIS 的 7-Zip。换签名机时可用 `RELEASE_SIGN_HOST` 和 `RELEASE_SIGN_COMMAND` 指定 SSH 主机及其 Git Bash 启动命令。证书与可选的 `SIGN_7ZIP` 路径可在签名机的 Git Bash 登录环境配置。
 
 现场排查可在已部署的工具目录直接运行（不需要应用源码）：
 
