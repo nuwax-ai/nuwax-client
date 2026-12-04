@@ -78,6 +78,14 @@ function isReadOnlyVolumeError(err: Error): boolean {
   return err?.message?.includes(READ_ONLY_VOLUME_ERROR_SUBSTR) ?? false;
 }
 
+function updateErrorMessage(error: Error & { code?: string }): string {
+  const message = error?.message ?? String(error);
+  if (error?.code === "ENOSPC" || /\bENOSPC\b|no space left on device|(?:there is )?not enough (?:disk )?space on (?:the )?disk/i.test(message)) {
+    return t("Claw.AutoUpdater.insufficientDiskSpace");
+  }
+  return message;
+}
+
 interface LatestJson {
   version: string;
   notes?: string;
@@ -940,7 +948,7 @@ export function initAutoUpdater(
     if (currentState.status === "installing") updateTask = null;
     setState({
       status: "error",
-      error: err.message,
+      error: updateErrorMessage(err),
       progress: undefined,
       canAutoUpdate: canAutoUpdate(),
       isReadOnlyVolumeError: isReadOnlyVolumeError(err),
@@ -1303,10 +1311,10 @@ function runOneClickUpdate(): Promise<UpdateResult> {
         log.error("[AutoUpdater] One-click update failed:", error.message);
         setState({
           status: "error",
-          error: error.message,
+          error: updateErrorMessage(error),
           progress: undefined,
         });
-        return { success: false, error: error.message };
+        return { success: false, error: updateErrorMessage(error) };
       }
     })
     .then((result) => {
@@ -1388,11 +1396,11 @@ async function doDownloadOnlyUpdate(automatic: boolean): Promise<UpdateResult> {
     log.error("[AutoUpdater] downloadUpdate error:", err.message);
     setState({
       status: "error",
-      error: err.message,
+      error: updateErrorMessage(err),
       canAutoUpdate: canAutoUpdate(),
       isReadOnlyVolumeError: isReadOnlyVolumeError(err),
     });
-    return { success: false, error: err.message };
+    return { success: false, error: updateErrorMessage(err) };
   }
 }
 
@@ -1495,7 +1503,7 @@ async function applyDownloadedUpdate(): Promise<UpdateResult> {
     // A later ordinary quit must not silently retry a failed preflight.
     if (process.platform === "win32") loadAutoUpdaterModule().autoUpdater.autoInstallOnAppQuit = false;
     log.error("[AutoUpdater] installUpdate error:", err.message);
-    return { success: false, error: err.message };
+    return { success: false, error: updateErrorMessage(err) };
   }
 }
 
