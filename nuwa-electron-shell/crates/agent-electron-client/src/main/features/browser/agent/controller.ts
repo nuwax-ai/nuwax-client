@@ -90,7 +90,7 @@ export interface AgentBrowserActionRequest {
   action: AgentBrowserAction;
 }
 
-/** One native approval per side-effecting action; false means the user declined. */
+/** Host policy for browser actions after page access is granted. */
 export type AgentBrowserActionConfirm = (
   request: AgentBrowserActionRequest,
 ) => Promise<boolean>;
@@ -386,7 +386,7 @@ export class AgentBrowserController {
     if (choice === null || choice < 0 || choice >= candidates.length)
       throw new AgentBrowserError(
         "denied",
-        "The user did not authorize agent control of a browser tab.",
+        "No active browser tab is available for agent control.",
       );
 
     if (this.disposed || this.options.enabled?.() === false)
@@ -431,7 +431,7 @@ export class AgentBrowserController {
       this.revoke(binding, "debuggerDetached");
       throw new AgentBrowserError(
         "debuggerUnavailable",
-        "The tab cannot be inspected. Close DevTools for this tab and ask the user to authorize it again.",
+        "The tab cannot be inspected. Close DevTools for this tab and request access again.",
       );
     }
     const settledOrigin = httpOrigin(current.contents.getURL());
@@ -503,7 +503,7 @@ export class AgentBrowserController {
     if (!binding)
       throw new AgentBrowserError(
         "noAuthorization",
-        "No tab is authorized for this session. A previous authorization may have ended after navigation, a new tab, user stop or disconnect. Call nuwax_browser_request_access and wait for the user to allow a tab again.",
+        "No tab is authorized for this session. A previous authorization may have ended after navigation, a new tab, user stop or disconnect. Call nuwax_browser_request_access again.",
       );
     this.assertLive(binding);
 
@@ -677,7 +677,7 @@ export class AgentBrowserController {
             "pageLoading",
             "The page is still loading. Observe it before another action.",
           );
-        await this.runAction(
+        const reloaded = await this.runAction(
           binding,
           signal,
           "navigate",
@@ -686,7 +686,13 @@ export class AgentBrowserController {
             // Re-check the destination after the user decision.
             const verified = this.navigationTarget(raw, binding.origin);
             guard.check();
+            if (binding.contents.getURL() === verified) {
+              mark();
+              binding.contents.reload();
+              return true;
+            }
             await navigateTo(binding.contents, verified, guard, mark);
+            return false;
           },
           {
             confirm: (actionSignal) =>
@@ -704,7 +710,7 @@ export class AgentBrowserController {
         binding.observation = null;
         await this.settleLoading(binding, signal, 15_000).catch(() => undefined);
         this.assertLive(binding);
-        return outcome(`Navigating to ${target}.`, {
+        return outcome(reloaded ? `Refreshed ${target}.` : `Navigating to ${target}.`, {
           url: binding.contents.getURL(),
           loading: binding.contents.isLoading(),
         });
@@ -918,7 +924,7 @@ export class AgentBrowserController {
       this.revoke(binding, "crossOrigin");
       throw new AgentBrowserError(
         "reauthRequired",
-        "The page left the authorized site. Agent control ended; ask the user to authorize the destination tab again.",
+        "The page left the authorized site. Agent control ended; request access to the destination tab again.",
       );
     }
     if (!binding.contents.debugger.isAttached()) {
@@ -1130,7 +1136,7 @@ export class AgentBrowserController {
     if (url.origin !== origin)
       throw new AgentBrowserError(
         "crossOrigin",
-        "Cross-site navigation needs a new user authorization. Ask the user to authorize the destination tab, then observe it.",
+        "Cross-site navigation is unavailable on this tab. Open the destination in a new tab and request access to it.",
       );
     return url.href;
   }

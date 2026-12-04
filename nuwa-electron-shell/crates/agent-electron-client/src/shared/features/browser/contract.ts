@@ -35,6 +35,8 @@ export interface BrowserState {
   domain: string;
   loading: boolean;
   initialLoading: boolean;
+  /** The window belongs to an Agent session, including between turns. */
+  agentOwned: boolean;
   agent: BrowserAgentState | null;
   canGoBack: boolean;
   canGoForward: boolean;

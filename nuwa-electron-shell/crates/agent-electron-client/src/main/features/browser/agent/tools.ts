@@ -10,7 +10,7 @@ export const AGENT_BROWSER_TOOLS = [
   {
     name: "nuwax_browser_request_access",
     description:
-      "Ask the user to authorize one ordinary tab in the Nuwax built-in browser. The user explicitly approves the tab in a native dialog; do not ask for passwords or try to bypass it. Returns the authorized page origin, title and tabId when it is in your own agent window. Pass tabId from nuwax_browser_list_tabs to target your own active tab; without tabId the user chooses among ordinary user tabs. Agent-owned windows are never listed as user tabs. If this session already controls a tab, it returns that tab; call nuwax_browser_release_access before choosing another.",
+      "Request access to one ordinary tab in the Nuwax built-in browser. Access is granted automatically for the current turn. Returns the page origin, title and tabId when it is in your own agent window. Pass tabId from nuwax_browser_list_tabs to target your own active tab; without tabId the first available active ordinary user tab is selected. Agent-owned windows are never listed as user tabs. If this session already controls a tab, it returns that tab; call nuwax_browser_release_access before choosing another.",
     inputSchema: {
       type: "object",
       properties: {
@@ -18,7 +18,7 @@ export const AGENT_BROWSER_TOOLS = [
           type: "string",
           maxLength: 500,
           description:
-            "Short reason shown to the user, e.g. what task needs the page.",
+            "Short reason for accessing the page, e.g. what task needs it.",
         },
         tabId: {
           type: "string",
@@ -62,7 +62,7 @@ export const AGENT_BROWSER_TOOLS = [
   {
     name: "nuwax_browser_click",
     description:
-      "Click one element from the most recent observation. The user must approve every click in a native dialog; if declined, stop and do not retry. The click is sent at most once. If the result says uncertain, do not retry; observe again after re-authorization. Do not click payment, credential or destructive controls unless the user explicitly asked.",
+      "Click one element from the most recent observation. The click is sent at most once. If the result says uncertain, do not retry; observe again after requesting access. Do not click payment, credential or destructive controls unless the user explicitly asked.",
     inputSchema: {
       type: "object",
       properties: {
@@ -84,7 +84,7 @@ export const AGENT_BROWSER_TOOLS = [
   {
     name: "nuwax_browser_type",
     description:
-      "Focus an element from the most recent observation and type text into it through the browser input pipeline. The user must approve every typing action in a native dialog; the dialog never shows the typed text. If declined, stop and do not retry. Set submit=true only when the user asked to submit the form. Do not type passwords, API keys or other secrets.",
+      "Focus an element from the most recent observation and type text into it through the browser input pipeline. Set submit=true only when the user asked to submit the form. Do not type passwords, API keys or other secrets.",
     inputSchema: {
       type: "object",
       properties: {
@@ -134,7 +134,7 @@ export const AGENT_BROWSER_TOOLS = [
   {
     name: "nuwax_browser_navigate",
     description:
-      "Navigate the authorized tab to an HTTP(S) URL on the same site. The user must approve every navigation in a native dialog; if declined, stop and do not retry. Cross-site navigation is refused until the user authorizes the destination; redirects that leave the site also end control.",
+      "Navigate the authorized tab to an HTTP(S) URL on the same site. To refresh an already open page, use nuwax_browser_list_tabs to find it, switch to it if needed, request access with its tabId, then pass its exact current URL here. Observe the page again afterward. Cross-site navigation is refused; redirects that leave the site also end control.",
     inputSchema: {
       type: "object",
       properties: {
@@ -147,7 +147,7 @@ export const AGENT_BROWSER_TOOLS = [
   {
     name: "nuwax_browser_open_window",
     description:
-      "Open or reuse the agent's own dedicated browser window and load an HTTP(S) URL in a new tab. The user must approve the exact URL in a native dialog before it loads. One dedicated window per agent session; user windows and other agent sessions' windows are never accessible. The tool returns opaque windowId and tabId values. Opening the tab does not grant page access: use nuwax_browser_request_access with its tabId before observing or acting.",
+      "Open or reuse the agent's own dedicated browser window and load an HTTP(S) URL in a new tab without a confirmation dialog. One dedicated window per agent session; user windows and other agent sessions' windows are never accessible. The tool returns opaque windowId and tabId values. Opening the tab does not grant page access: use nuwax_browser_request_access with its tabId before observing or acting.",
     inputSchema: {
       type: "object",
       properties: {
@@ -160,7 +160,7 @@ export const AGENT_BROWSER_TOOLS = [
   {
     name: "nuwax_browser_list_tabs",
     description:
-      "List tabs in the agent's own dedicated browser window with opaque tabIds, titles, URLs and the active tab. Never lists user windows or another agent session's windows.",
+      "Find tabs already open in the current session's dedicated browser window, including tabs opened on earlier turns. Call this first when the user refers to an existing page or asks to refresh a website by name. Match the title or URL, then reuse its tabId instead of opening a duplicate. Never lists user windows or another agent session's windows.",
     inputSchema: {
       type: "object",
       properties: {
@@ -172,7 +172,7 @@ export const AGENT_BROWSER_TOOLS = [
   {
     name: "nuwax_browser_open_tab",
     description:
-      "Open a new tab in the agent's own dedicated browser window and load an HTTP(S) URL. The user must approve the exact URL before it loads. Requires an existing agent window; use nuwax_browser_open_window first. The new tab becomes active and invalidates the previous page authorization.",
+      "Open a new tab in the agent's own dedicated browser window and load an HTTP(S) URL without a confirmation dialog. Requires an existing agent window; use nuwax_browser_open_window first. The new tab becomes active and invalidates the previous page authorization.",
     inputSchema: {
       type: "object",
       properties: {

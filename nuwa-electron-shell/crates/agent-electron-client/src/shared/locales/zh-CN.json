@@ -177,6 +177,7 @@
   "Claw.AutoUpdater.openDiagnostics": "查看诊断记录",
   "Claw.AutoUpdater.newVersionFound": "新版本就绪",
   "Claw.AutoUpdater.downloadFailed": "下载失败",
+  "Claw.AutoUpdater.insufficientDiskSpace": "磁盘空间不足，无法完成更新。请释放一些磁盘空间，然后重新下载并安装更新。",
   "Claw.AutoUpdater.updateDownloaded": "更新已下载",
   "Claw.AutoUpdater.updateReady": "新版本就绪",
   "Claw.AutoUpdater.checking": "检查更新",

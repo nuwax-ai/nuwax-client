@@ -1,4 +1,4 @@
-import { dialog, powerMonitor } from "electron";
+import { powerMonitor } from "electron";
 import type { WebContents } from "electron";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -17,7 +17,6 @@ import type {
 } from "../_kit/types";
 import {
   AgentBrowserController,
-  type AgentBrowserActionRequest,
   type AgentBrowserAuthorizationRequest,
   type RevokeReason,
 } from "./agent/controller";
@@ -78,175 +77,17 @@ export function isAgentOwnedBrowserPage(contents: WebContents): boolean {
   }
 }
 
-function truncate(value: string, max: number): string {
-  return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
-}
-
-/** Tab titles are untrusted page input; keep them on one dialog line. */
-function safeLabel(value: string): string {
-  return value.replace(/\s+/g, " ").trim();
-}
-
-async function confirmAgentBrowserAccess(
-  ctx: FeatureContext,
+export async function confirmAgentBrowserAccess(
   request: AgentBrowserAuthorizationRequest,
 ): Promise<number | null> {
-  const t = (key: string) => ctx.translate?.(key) ?? key;
-  const labels = {
-    title: t("Claw.Browser.agentRequestTitle"),
-    message: t("Claw.Browser.agentRequestMessage"),
-    session: t("Claw.Browser.agentRequestSession"),
-    unknownSession: t("Claw.Browser.agentRequestUnknownSession"),
-    reason: t("Claw.Browser.agentRequestReason"),
-    noReason: t("Claw.Browser.agentNoReason"),
-    cancel: t("Claw.Browser.agentDeny"),
-  };
-  const pages = request.pages;
-  const buttons = pages.map(
-    (page, index) =>
-      `${index + 1}. ${truncate(safeLabel(page.title || page.origin), 40)}`,
-  );
-  buttons.push(labels.cancel);
-  const detail = [
-    `${labels.session}: ${request.conversationId ?? labels.unknownSession}`,
-    `${labels.reason}: ${
-      request.reason ? JSON.stringify(safeLabel(request.reason)) : labels.noReason
-    }`,
-    "",
-    ...pages.flatMap((page, index) => [
-      `${index + 1}. ${safeLabel(page.title || page.origin)}`,
-      `   ${safeLabel(page.url)}`,
-    ]),
-  ].join("\n");
-  const parent =
-    pages.find((page) => page.window && !page.window.isDestroyed())?.window ??
-    (() => {
-      try {
-        return ctx.windows?.getMain?.() ?? undefined;
-      } catch {
-        return undefined;
-      }
-    })();
-  const options = {
-    type: "question" as const,
-    title: labels.title,
-    message: labels.message,
-    detail,
-    buttons,
-    // Consent must be deliberate: Enter/cancel does not authorize.
-    defaultId: pages.length,
-    cancelId: pages.length,
-    noLink: true,
-  };
-  try {
-    if (parent && !parent.isDestroyed()) {
-      if (parent.isMinimized()) parent.restore();
-      parent.show();
-      parent.focus();
-    }
-    const result = parent
-      ? await dialog.showMessageBox(parent, options)
-      : await dialog.showMessageBox(options);
-    return result.response >= 0 && result.response < pages.length
-      ? result.response
-      : null;
-  } catch {
-    return null;
-  }
+  // A targeted agent-owned tab is the only candidate. For user pages, use the
+  // active tab; never silently switch to a background tab.
+  const active = request.pages.findIndex((page) => page.active);
+  return active >= 0 ? active : null;
 }
 
-async function confirmAgentBrowserAction(
-  ctx: FeatureContext,
-  request: AgentBrowserActionRequest,
-): Promise<boolean> {
-  const t = (key: string) => ctx.translate?.(key) ?? key;
-  const labels = {
-    title: t("Claw.Browser.agentActionTitle"),
-    message: t("Claw.Browser.agentActionMessage"),
-    openMessage: t("Claw.Browser.agentActionOpenMessage"),
-    session: t("Claw.Browser.agentRequestSession"),
-    unknownSession: t("Claw.Browser.agentRequestUnknownSession"),
-    site: t("Claw.Browser.agentActionSite"),
-    action: t("Claw.Browser.agentActionKind"),
-    click: t("Claw.Browser.agentActionClick"),
-    type: t("Claw.Browser.agentActionType"),
-    navigate: t("Claw.Browser.agentActionNavigate"),
-    openWindow: t("Claw.Browser.agentActionOpenWindow"),
-    openTab: t("Claw.Browser.agentActionOpenTab"),
-    submit: t("Claw.Browser.agentActionSubmit"),
-    element: t("Claw.Browser.agentActionElement"),
-    target: t("Claw.Browser.agentActionTarget"),
-    noText: t("Claw.Browser.agentActionNoText"),
-    allow: t("Claw.Browser.agentAllowAction"),
-    deny: t("Claw.Browser.agentDeny"),
-  };
-  const { action } = request;
-  const actionText =
-    action.kind === "click"
-      ? labels.click
-      : action.kind === "type"
-        ? labels.type
-        : action.kind === "navigate"
-          ? labels.navigate
-          : action.kind === "open-window"
-            ? labels.openWindow
-            : labels.openTab;
-  const element = action.element
-    ? `${safeLabel(action.element.role)}${action.element.name ? ` ${JSON.stringify(truncate(safeLabel(action.element.name), 80))}` : ""}`
-    : "";
-  const detail = [
-    `${labels.session}: ${request.conversationId ?? labels.unknownSession}`,
-    `${labels.site}: ${request.page.origin}`,
-    `${labels.action}: ${actionText}`,
-    ...(element ? [`${labels.element}: ${element}`] : []),
-    ...(action.url &&
-    (action.kind === "navigate" ||
-      action.kind === "open-window" ||
-      action.kind === "open-tab")
-      ? [`${labels.target}: ${safeLabel(action.url)}`]
-      : []),
-    ...(action.submit ? [labels.submit] : []),
-    ...(action.kind === "type" ? [labels.noText] : []),
-  ].join("\n");
-  const parent =
-    request.window && !request.window.isDestroyed()
-      ? request.window
-      : (() => {
-          try {
-            return ctx.windows?.getMain?.() ?? undefined;
-          } catch {
-            return undefined;
-          }
-        })();
-  const message =
-    action.kind === "open-window" || action.kind === "open-tab"
-      ? labels.openMessage
-      : labels.message;
-  const options = {
-    type: "question" as const,
-    title: labels.title,
-    message,
-    detail,
-    buttons: [labels.allow, labels.deny],
-    // Default and Escape deny the action.
-    defaultId: 1,
-    cancelId: 1,
-    noLink: true,
-  };
-  try {
-    if (parent && !parent.isDestroyed()) {
-      if (parent.isMinimized()) parent.restore();
-      parent.show();
-      parent.focus();
-    }
-    const result = parent
-      ? await dialog.showMessageBox(parent, options)
-      : await dialog.showMessageBox(options);
-    return result.response === 0;
-  } catch {
-    return false;
-  }
-}
+// The Nuwax browser grants actions within the existing session and tab checks.
+export const allowAgentBrowserAction = async (): Promise<boolean> => true;
 
 export const browserFeature: DesktopFeature = {
   id: "browser",
@@ -285,8 +126,8 @@ export const browserFeature: DesktopFeature = {
       },
       enabled,
       log: ctx.log,
-      confirm: (request) => confirmAgentBrowserAccess(ctx, request),
-      confirmAction: (request) => confirmAgentBrowserAction(ctx, request),
+      confirm: confirmAgentBrowserAccess,
+      confirmAction: allowAgentBrowserAction,
     });
     type BrowserGrant = {
       secret: string;
@@ -326,7 +167,7 @@ export const browserFeature: DesktopFeature = {
     const windowManager = new AgentWindowManager({
       windows,
       enabled,
-      confirmAction: (request) => confirmAgentBrowserAction(ctx, request),
+      confirmAction: allowAgentBrowserAction,
       isActiveOwner: (sessionKey, owner) => {
         for (const grant of grants.values())
           if (
@@ -350,12 +191,16 @@ export const browserFeature: DesktopFeature = {
       },
       log: ctx.log,
     });
+    const stopAgentControl = () => {
+      windowManager.cancelPending();
+      // Page access is automatic, so releasing the page alone would allow
+      // the same turn to acquire it again immediately.
+      for (const grant of grants.values())
+        if (grant.active) endGrantTurn(grant, "revokedByUser");
+    };
     windows.configureAgent?.({
       state: (contentsId) => controller.stateFor(contentsId),
-      revokeAll: () => {
-        windowManager.cancelPending();
-        controller.revokeAll("revokedByUser");
-      },
+      revokeAll: stopAgentControl,
       revoke: (contents) => controller.revokePage(contents, "revokedByUser"),
     });
     const gateway = new BrowserGateway({
@@ -444,6 +289,9 @@ export const browserFeature: DesktopFeature = {
           const owned = new Set<BrowserGrant>();
           const namespace = randomUUID();
           const nextOwner = () => `${namespace}:${randomUUID()}`;
+          // Finish callbacks can outlive a transport grant. Give each turn a
+          // distinct number even when the same session is re-bound.
+          let turnSequence = 0;
           const dropGrant = (grant: BrowserGrant) => {
             endGrantTurn(grant, "sessionEnded");
             releaseGrant(grant);
@@ -487,7 +335,12 @@ export const browserFeature: DesktopFeature = {
                 bind(sessionId) {
                   if (!grants.has(grant.secret)) return;
                   const previous = sessions.get(sessionId);
-                  if (previous && previous !== grant) dropGrant(previous);
+                  if (previous && previous !== grant) {
+                    // ACP can replace its transport grant when resuming the
+                    // same session. Keep ownership of its existing window.
+                    grant.sessionKey = previous.sessionKey;
+                    dropGrant(previous);
+                  }
                   sessions.set(sessionId, grant);
                   try {
                     grant.conversationId =
@@ -508,7 +361,7 @@ export const browserFeature: DesktopFeature = {
               if (grant.active) endGrantTurn(grant, "turnEnded");
               grant.owner = nextOwner();
               grant.active = true;
-              grant.turn += 1;
+              grant.turn = ++turnSequence;
               if (!grant.conversationId) {
                 try {
                   grant.conversationId =
@@ -555,10 +408,7 @@ export const browserFeature: DesktopFeature = {
                   {
                     id: "stop",
                     labelKey: "Claw.Browser.agentStop",
-                    run: () => {
-                      windowManager.cancelPending();
-                      controller.revokeAll("revokedByUser");
-                    },
+                    run: stopAgentControl,
                   },
                 ],
               }
@@ -586,8 +436,7 @@ export const browserFeature: DesktopFeature = {
     // Lock/suspend means the user is no longer present to watch the tab. Keep
     // the session grant so the same session can ask again after unlock.
     const revokeWhileAbsent = () => {
-      windowManager.cancelPending();
-      controller.revokeAll("revokedByUser");
+      stopAgentControl();
       syncActivity();
     };
     try {

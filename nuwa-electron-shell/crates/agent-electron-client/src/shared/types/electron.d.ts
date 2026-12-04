@@ -548,6 +548,7 @@ export interface AppAPI {
   }>;
   getDeviceId: () => Promise<string>;
   getHostname: () => Promise<string>;
+  getComputerName: () => Promise<string>;
 }
 
 export type PermissionStatus = "granted" | "denied" | "unknown";

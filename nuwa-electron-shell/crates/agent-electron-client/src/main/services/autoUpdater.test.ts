@@ -1717,6 +1717,51 @@ describe("Windows / macOS 可选一键更新策略", () => {
     return { mod, cleanup, markQuitting };
   }
 
+  it("macOS 更新事件将磁盘空间不足转换为可操作的提示", async () => {
+    mockDarwin();
+    const { mod } = await setup();
+    emit("error", new Error("ditto: /cache/Nuwax.app: No space left on device ditto: Couldn't read pkzip signature."));
+    expect(mod.getUpdateState()).toMatchObject({
+      status: "error",
+      error: "Claw.AutoUpdater.insufficientDiskSpace",
+    });
+  });
+
+  it.each([
+    new Error("ditto: No space left on device"),
+    Object.assign(new Error("write failed"), { code: "ENOSPC" }),
+    new Error("There is not enough space on the disk"),
+  ])("下载更新遇到空间不足时返回提示并保留失败状态", async (error) => {
+    mockDarwin();
+    const { mod } = await setup();
+    mockUpdaterDownloadUpdate.mockRejectedValueOnce(error);
+    expect(await mod.downloadUpdate()).toEqual({
+      success: false,
+      error: "Claw.AutoUpdater.insufficientDiskSpace",
+    });
+    expect(mod.getUpdateState()).toMatchObject({
+      status: "error",
+      error: "Claw.AutoUpdater.insufficientDiskSpace",
+    });
+    expect(mockUpdaterQuitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it("启动安装时空间不足也返回同一提示", async () => {
+    mockDarwin();
+    const { mod } = await setup();
+    mockUpdaterQuitAndInstall.mockImplementationOnce(() => {
+      throw new Error("No space left on device");
+    });
+    expect(await mod.downloadUpdate()).toEqual({
+      success: false,
+      error: "Claw.AutoUpdater.insufficientDiskSpace",
+    });
+    expect(mod.getUpdateState()).toMatchObject({
+      status: "error",
+      error: "Claw.AutoUpdater.insufficientDiskSpace",
+    });
+  });
+
   it("环境预检失败不关闭客户端、不清理服务、不在退出时重试，环境恢复可重新校验并安装", async () => {
     const { mod, cleanup, markQuitting } = await setup();
     mockWindowsInstallPreflight.mockRejectedValueOnce(new Error("PowerShell blocked by policy"));

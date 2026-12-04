@@ -302,6 +302,10 @@ describe("agent window tabs", () => {
         { tabId: "tab-2", active: false, authorized: false },
       ],
     });
+    for (const tab of result.structured.tabs as Array<{ tabId: string; url: string }>) {
+      expect(result.text).toContain(JSON.stringify(tab.tabId));
+      expect(result.text).toContain(JSON.stringify(tab.url));
+    }
   });
 
   it("does not list another session's window", async () => {

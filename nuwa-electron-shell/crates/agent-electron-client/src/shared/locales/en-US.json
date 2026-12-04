@@ -177,6 +177,7 @@
   "Claw.AutoUpdater.openDiagnostics": "View diagnostics",
   "Claw.AutoUpdater.newVersionFound": "New version ready",
   "Claw.AutoUpdater.downloadFailed": "Download Failed",
+  "Claw.AutoUpdater.insufficientDiskSpace": "There is not enough disk space to complete the update. Free up some disk space, then download and install the update again.",
   "Claw.AutoUpdater.updateDownloaded": "Update Downloaded",
   "Claw.AutoUpdater.updateReady": "New version ready",
   "Claw.AutoUpdater.checking": "Checking for Updates",

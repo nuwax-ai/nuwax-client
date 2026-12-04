@@ -52,10 +52,11 @@ async function setup(
     });
   }
   const command = vi.fn(async () => true);
+  const body = { classList: { toggle: vi.fn() }, dataset: {} as DOMStringMap };
   let renderState: (state: BrowserState) => void = () => {};
   vi.stubGlobal("document", {
     documentElement: { style: { setProperty: vi.fn() } },
-    body: { classList: { toggle: vi.fn() }, dataset: {} },
+    body,
     getElementById: (id: string) => elements.get(id),
   });
   vi.stubGlobal("window", {
@@ -79,6 +80,7 @@ async function setup(
     platform: "darwin",
     canGoBack: false,
     canGoForward: false,
+    agentOwned: false,
     finding: false,
     findText: "",
     findFocusRequest: 0,
@@ -87,6 +89,7 @@ async function setup(
     labels: {},
   } as BrowserState;
   return {
+    body,
     elements,
     command,
     state,
@@ -146,20 +149,28 @@ describe("browser toolbar find state", () => {
 });
 
 describe("browser toolbar actions and feedback", () => {
-  it("shows the agent stop badge only while a tab is controlled", async () => {
+  it("keeps the Agent badge on a dedicated window after control ends", async () => {
     const f = await setup();
+    const agent = f.elements.get("agent")!;
+    const labels = { agent: "Agent", agentStop: "Stop agent control" };
     f.update({ agent: null });
-    expect(f.elements.get("agent")!.hidden).toBe(true);
+    expect(agent.hidden).toBe(true);
+    expect(f.body.dataset.agentWindow).toBe("false");
     f.update({
+      agentOwned: true,
       agent: { controlled: true, origin: "https://example.com" },
-      labels: { agent: "Agent", agentStop: "Stop agent control" },
+      labels,
     });
-    expect(f.elements.get("agent")!.hidden).toBe(false);
+    expect(agent.hidden).toBe(false);
+    expect(agent.disabled).toBe(false);
+    expect(f.body.dataset.agentWindow).toBe("true");
     expect(f.elements.get("agentText")!.textContent).toBe("Agent");
-    f.elements.get("agent")!.events.get("click")!({});
+    agent.events.get("click")!({});
     expect(f.command).toHaveBeenCalledWith({ type: "agent-revoke" });
-    f.update({ agent: null });
-    expect(f.elements.get("agent")!.hidden).toBe(true);
+    f.update({ agentOwned: true, agent: null, labels });
+    expect(agent.hidden).toBe(false);
+    expect(agent.disabled).toBe(true);
+    expect(f.body.dataset.agentWindow).toBe("true");
   });
   it("shows navigation only when the current page can go back or forward", async () => {
     const f = await setup();

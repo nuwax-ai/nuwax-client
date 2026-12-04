@@ -81,6 +81,7 @@ class FakeContents extends EventEmitter {
   getTitle = () => this.title;
   isDestroyed = () => this.destroyed;
   isLoading = () => this.loading;
+  reload = vi.fn();
 }
 
 const fakeWindow = () => ({
@@ -651,6 +652,22 @@ describe("AgentBrowserController controlled actions", () => {
     await expect(f.click(observationId, 1)).rejects.toMatchObject({
       code: "observationRequired",
     });
+  });
+
+  it("reloads the tab for its current URL and retires the observation", async () => {
+    const f = setup();
+    await f.authorize();
+    const { observationId } = await f.observe();
+
+    await expect(f.controller.call(
+      "owner-a",
+      "conversation-1",
+      "nuwax_browser_navigate",
+      { url: f.contents.url },
+    )).resolves.toMatchObject({ text: `Refreshed ${f.contents.url}.` });
+    expect(f.contents.reload).toHaveBeenCalledOnce();
+    expect(f.contents.debugger.commands.some(({ method }) => method === "Page.navigate")).toBe(false);
+    await expect(f.click(observationId, 1)).rejects.toMatchObject({ code: "observationRequired" });
   });
 
   it("scopes scrolling to the observed tab", async () => {

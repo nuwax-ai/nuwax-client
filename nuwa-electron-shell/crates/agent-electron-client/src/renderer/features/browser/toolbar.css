@@ -12,6 +12,14 @@
   --selected-line: #dedede;
   --muted: #777;
   --tab-text: #616161;
+  --agent-toolbar: linear-gradient(108deg, #f7f5ff, #f1f7ff 58%, #f1faf8);
+  --agent-tab: linear-gradient(115deg, #faf8ff, #f5f9ff);
+  --agent-tab-selected: linear-gradient(112deg, #e9e2ff, #e3edff 62%, #dbf5f0);
+  --agent-line: #d3d9ed;
+  --agent-line-selected: #9b9edb;
+  --agent-text: #372b64;
+  --agent-accent: #5a45ba;
+  --agent-edge: linear-gradient(90deg, #9670ef, #6c9bec 55%, #61b6ad);
 }
 * {
   box-sizing: border-box;
@@ -132,11 +140,8 @@ nav {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 0 1 160px;
-  width: 160px;
-  min-width: 64px;
-  max-width: 160px;
-  container-type: inline-size;
+  flex: 0 0 200px;
+  width: 200px;
   height: 34px;
   padding: 1px 3px;
   border: 1px solid var(--line);
@@ -164,6 +169,36 @@ nav {
 #toolbar #location:active {
   background: transparent;
 }
+body[data-agent-window="true"] #toolbar {
+  background: var(--agent-toolbar);
+  box-shadow: inset 0 -1px var(--agent-line);
+}
+body[data-agent-window="true"] .browserTab {
+  background: var(--agent-tab);
+  border-color: var(--agent-line);
+  color: var(--agent-text);
+}
+body[data-agent-window="true"] .browserTab:hover,
+body[data-agent-window="true"] .browserTab:focus-within {
+  border-color: var(--agent-line-selected);
+}
+body[data-agent-window="true"] #pageIdentity {
+  background: var(--agent-tab-selected);
+  border-color: var(--agent-line-selected);
+  color: var(--agent-text);
+}
+body[data-agent-window="true"] #pageIdentity::after {
+  content: "";
+  position: absolute;
+  inset: auto 10px 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--agent-edge);
+  pointer-events: none;
+}
+body[data-agent-window="true"] #toolbar :is(.tabIcon, #pageIcon) {
+  color: var(--agent-accent);
+}
 .tabTitle {
   min-width: 0;
   overflow: hidden;
@@ -176,20 +211,6 @@ nav {
   height: 16px;
   margin-right: 5px;
   color: var(--muted);
-}
-@container (max-width: 90px) {
-  .tabTitle {
-    display: none;
-  }
-  #toolbar .browserTab .selectTab {
-    justify-content: center;
-  }
-  #toolbar .browserTab .tabIcon {
-    margin-right: 0;
-  }
-  #toolbar .browserTab .closeTab {
-    left: calc(50% - 15px);
-  }
 }
 #toolbar .closeTab,
 #toolbar #closeTab {
@@ -217,17 +238,17 @@ nav {
   opacity: 0;
 }
 #toolbar .closeTab svg,
-#toolbar #closeTab svg {
-  width: 19px;
-  height: 19px;
+#toolbar #closeTab svg,
+#toolbar #reloadIcon {
+  width: 16px;
+  height: 16px;
 }
 #pageIdentity {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 0 1 220px;
-  max-width: 220px;
-  min-width: 180px;
+  flex: 0 0 200px;
+  width: 200px;
   height: 34px;
   padding: 1px 3px;
   border: 1px solid var(--line);
@@ -237,17 +258,12 @@ nav {
   gap: 1px;
 }
 #toolbar #reload {
-  width: 0;
-  min-width: 0;
   opacity: 0;
-  overflow: hidden;
   pointer-events: none;
 }
 #pageIdentity:hover #reload,
 #pageIdentity:focus-within #reload,
 #pageIdentity[data-loading="true"] #reload {
-  width: 30px;
-  min-width: 30px;
   opacity: 1;
   pointer-events: auto;
 }
@@ -402,6 +418,14 @@ body.dark {
   --selected-line: #383838;
   --muted: #a0a0a0;
   --tab-text: #bcbcbc;
+  --agent-toolbar: linear-gradient(108deg, #211d32, #1a2335 58%, #142a2c);
+  --agent-tab: linear-gradient(115deg, #29233c, #222e43);
+  --agent-tab-selected: linear-gradient(112deg, #3d2d59, #293d60 62%, #20474b);
+  --agent-line: #3a455d;
+  --agent-line-selected: #7967ae;
+  --agent-text: #f1ebff;
+  --agent-accent: #c1afff;
+  --agent-edge: linear-gradient(90deg, #aa81ff, #81afff 55%, #60c4b4);
 }
 
 button svg {
@@ -415,24 +439,48 @@ button svg {
   stroke-linejoin: round;
 }
 
-#agent {
+#toolbar #agent {
   width: auto;
   min-width: 0;
+  height: 26px;
   gap: 6px;
   padding: 0 9px;
-  border-radius: 999px;
-  background: var(--capsule);
+  border: 1px solid var(--agent-line);
+  border-radius: 7px;
+  background: var(--agent-tab);
+  color: var(--agent-accent);
   font-size: 12px;
+  font-weight: 600;
 }
-#agent:hover {
-  background: var(--hover);
+#toolbar #agent:disabled {
+  opacity: 1;
 }
-#agentDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #5276ca;
+#toolbar #agent:not(:disabled) {
+  border-color: var(--agent-line-selected);
+}
+#toolbar #agent:enabled:hover,
+#toolbar #agent:enabled:active {
+  background: var(--agent-tab-selected);
+}
+#agentGlyph {
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
   flex-shrink: 0;
+}
+#agentGlyph::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  clip-path: polygon(50% 0, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0 50%, 36% 36%);
+}
+#agent:enabled #agentGlyph::before {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  clip-path: none;
 }
 #agentText {
   white-space: nowrap;

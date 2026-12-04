@@ -38,7 +38,6 @@ function render(state: BrowserState) {
     current?.findFocusRequest !== state.findFocusRequest;
   const wasAddressOpen = current?.addressOpen;
   current = state;
-  renderTabs(state);
   document.title = state.title || "Nuwax";
   document.body.classList.toggle("dark", state.dark);
   document.body.dataset.platform = state.platform;
@@ -71,12 +70,17 @@ function render(state: BrowserState) {
     element<HTMLInputElement>("query").value = state.findText ?? "";
   element("matches").textContent = `${state.activeMatch}/${state.matches}`;
   const l = state.labels;
+  const agentOwned = state.agentOwned === true;
   const agentControlled = state.agent?.controlled === true;
-  element("agent").hidden = !agentControlled;
-  if (agentControlled) {
+  document.body.dataset.agentWindow = String(agentOwned);
+  const agent = element<HTMLButtonElement>("agent");
+  agent.hidden = !agentOwned && !agentControlled;
+  agent.disabled = !agentControlled;
+  if (!agent.hidden) {
     element("agentText").textContent = l.agent;
-    label("agent", l.agentStop);
+    label("agent", agentControlled ? l.agentStop : l.agent);
   }
+  renderTabs(state);
   for (const [id, key] of Object.entries({
     back: "back",
     forward: "forward",

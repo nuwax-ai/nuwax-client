@@ -29,7 +29,7 @@ import {
   openReleasesPage,
 } from "../services/autoUpdater";
 import { getDeviceId } from "../services/system/deviceId";
-import { getClientHostname } from "../services/system/computerName";
+import { getClientHostname, getComputerName } from "../services/system/computerName";
 import {
   openMacPrivacySettings,
   isMacPrivacyPane,
@@ -293,6 +293,8 @@ export function registerAppHandlers(ctx: HandlerContext): void {
   ipcMain.handle("app:getHostname", () => {
     return getClientHostname();
   });
+
+  ipcMain.handle("app:getComputerName", () => getComputerName());
 
   ipcMain.handle(
     "app:checkUpdate",

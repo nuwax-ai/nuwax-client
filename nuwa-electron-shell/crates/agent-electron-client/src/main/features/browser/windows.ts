@@ -791,6 +791,7 @@ export function createBrowserWindows(ctx: FeatureContext) {
         fullscreen: false,
         addressOpen: false,
         error: null,
+        agentOwned: group.agentSessionKey !== null,
         agent: null,
         finding: false,
         findText: "",

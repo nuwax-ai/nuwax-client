@@ -510,22 +510,66 @@ describe("cookie 会话与旧 token 桥", () => {
   });
 
   it.each(["500", "503", "502-html", "network", "business"])("验证异常 %s 保留 Cookie/设备注册，重试后恢复", async (failure) => {
+    vi.useFakeTimers();
+    try {
     settings.set("nuwax.loopback", { enabled: false, origin: null });
     settings.set("auth.saved_key", "existing-device-key");
     mocks.cookiesGet.mockResolvedValue([{ name: "ticket", value: "existing-ticket", path: "/", secure: true,
       domain: new URL(HOST_ORIGIN).hostname }] as never);
-    mocks.netFetch.mockReset().mockImplementationOnce(async () => {
+    mocks.netFetch.mockReset().mockImplementation(async () => {
       if (failure === "network") throw new TypeError("Failed to fetch");
       if (failure === "502-html") return new Response("<html>Bad Gateway</html>", { status: 502 });
       return new Response(JSON.stringify({ code: "5000", data: null }), { status: failure === "business" ? 200 : Number(failure) });
     });
-    await expect(handlers.get("auth:syncSession")!(senderEvent(HOST_ORIGIN))).rejects.toThrow("Cookie session validation unavailable");
+    const failed = expect(handlers.get("auth:syncSession")!(senderEvent(HOST_ORIGIN))).rejects.toThrow("Cookie session validation unavailable");
+    await vi.advanceTimersByTimeAsync(125_000);
+    await failed;
     expect(settings.get(`nuwax.ticket.${HOST_ORIGIN}`)).toBe("existing-ticket");
     expect(settings.get("auth.saved_key")).toBe("existing-device-key");
     expect(mocks.storage).not.toHaveBeenCalled();
     expect(mocks.startIM).not.toHaveBeenCalled();
     mocks.netFetch.mockImplementation(async () => new Response(JSON.stringify({ code: "0000", data: { userName: "alice" } })));
     expect(await handlers.get("auth:syncSession")!(senderEvent(HOST_ORIGIN))).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("启动校验遇到 502 后自动恢复，不清理原会话", async () => {
+    vi.useFakeTimers();
+    try {
+      settings.set("nuwax.loopback", { enabled: false, origin: null });
+      settings.set("auth.saved_key", "existing-device-key");
+      mocks.cookiesGet.mockResolvedValue([{ name: "ticket", value: "existing-ticket", path: "/", secure: true,
+        domain: new URL(HOST_ORIGIN).hostname }] as never);
+      mocks.netFetch.mockReset().mockResolvedValueOnce(new Response("<!DOCTYPE html>", { status: 502 }))
+        .mockImplementation(async () => new Response(JSON.stringify({ code: "0000", data: { userName: "alice" } })));
+      const result = handlers.get("auth:syncSession")!(senderEvent(HOST_ORIGIN));
+      await vi.advanceTimersByTimeAsync(500);
+      expect(await result).toBe(true);
+      expect(settings.get(`nuwax.ticket.${HOST_ORIGIN}`)).toBe("existing-ticket");
+      expect(settings.get("auth.saved_key")).toBe("existing-device-key");
+      expect(mocks.storage).not.toHaveBeenCalled();
+      expect(mocks.startIM).toHaveBeenCalledWith("username:alice");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("重试等待期间登出，旧请求不会恢复会话或继续访问", async () => {
+    vi.useFakeTimers();
+    try {
+      settings.set("nuwax.loopback", { enabled: false, origin: null });
+      mocks.cookiesGet.mockResolvedValue([{ name: "ticket", value: "old-ticket", path: "/", secure: true,
+        domain: new URL(HOST_ORIGIN).hostname }] as never);
+      mocks.netFetch.mockReset().mockResolvedValue(new Response("bad gateway", { status: 502 }));
+      const event = senderEvent(HOST_ORIGIN);
+      const result = handlers.get("auth:syncSession")!(event);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mocks.netFetch).toHaveBeenCalledTimes(1);
+      await handlers.get("auth:clear")!(event);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(await result).toBe(false);
+      expect(mocks.netFetch).toHaveBeenCalledTimes(1);
+      expect(mocks.startIM).not.toHaveBeenCalled();
+      expect(settings.get(`nuwax.ticket.${HOST_ORIGIN}`)).toBeFalsy();
+    } finally { vi.useRealTimers(); }
   });
 
   it.each(["4010", "4011", "http-401"])("明确认证失效 %s 仍清会话并返回 false", async (code) => {
