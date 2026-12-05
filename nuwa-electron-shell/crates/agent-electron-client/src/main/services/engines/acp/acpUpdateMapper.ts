@@ -23,6 +23,33 @@ export interface MappedAcpUpdate {
   sessionTitle?: string;
 }
 
+/** Turn ids whose reasoning-control fallback notice was already emitted, so a
+ * replayed `session_info_update` does not toast twice; the next turn carries a
+ * new id and is reported on its own. */
+const noticedReasoningControlTurns = new Set<string>();
+
+interface ReasoningControlMeta {
+  turnId: string;
+  requested: string;
+  effective: string;
+  reason: string | null;
+}
+
+function readReasoningControl(meta: unknown): ReasoningControlMeta | null {
+  const codex = (meta as { codex?: { reasoningControl?: unknown } } | undefined)?.codex;
+  const raw = codex?.reasoningControl;
+  if (raw === null || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  const turnId = record.turnId;
+  if (typeof turnId !== "string" || turnId.length === 0) return null;
+  return {
+    turnId,
+    requested: String(record.requested ?? ""),
+    effective: String(record.effective ?? ""),
+    reason: typeof record.reason === "string" ? record.reason : null,
+  };
+}
+
 export function mapAcpUpdateToEvents(
   acpSessionId: string,
   update: AcpSessionUpdate,
@@ -105,16 +132,52 @@ export function mapAcpUpdateToEvents(
 
     case "session_info_update": {
       const u = update as AcpSessionInfoUpdate;
-      return {
-        events: [
-          {
-            event: "session.updated",
+      const events: Array<{ event: string; payload: Record<string, unknown> }> = [];
+      if (u.title !== undefined) {
+        events.push({
+          event: "session.updated",
+          payload: {
+            sessionId: acpSessionId,
+            title: u.title,
+          },
+        });
+      }
+      // Fork (2026-12-05): the engine sent an explicit "thinking off" with the
+      // vendor default because the route has no known off encoding. The
+      // adapter carries it on `_meta.codex.reasoningControl` with the turn id.
+      // It is a non-assistant notice: the turn completed normally, so it goes
+      // out as its own `session.notice` event and never becomes a message.
+      // Dedupe per turn here as well as in the engine — a replayed update
+      // must not show the toast twice, and the next turn has a new turnId.
+      const reasoningControl = readReasoningControl(u._meta);
+      if (reasoningControl) {
+        const key = `${acpSessionId}:${reasoningControl.turnId}`;
+        if (!noticedReasoningControlTurns.has(key)) {
+          noticedReasoningControlTurns.add(key);
+          // `computer:progress` is the one channel the HTTP forwarder pushes
+          // to the web client's SSE (`pushSseEvent(sessionId, subType, data)`),
+          // the same way `session_context_exhausted` travels.
+          events.push({
+            event: "computer:progress",
             payload: {
               sessionId: acpSessionId,
-              title: u.title,
+              acpSessionId,
+              messageType: "agentSessionUpdate",
+              subType: "session_notice",
+              data: {
+                kind: "reasoning_control_vendor_default",
+                turnId: reasoningControl.turnId,
+                requested: reasoningControl.requested,
+                effective: reasoningControl.effective,
+                reason: reasoningControl.reason,
+              },
+              timestamp: new Date().toISOString(),
             },
-          },
-        ],
+          });
+        }
+      }
+      return {
+        events,
         sessionTitle: u.title || undefined,
       };
     }
