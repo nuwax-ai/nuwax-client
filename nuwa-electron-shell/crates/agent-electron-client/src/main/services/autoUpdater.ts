@@ -1706,6 +1706,9 @@ async function installLinuxDebUpdate(): Promise<UpdateResult> {
     if (result.reason === "auth-failed") {
       return { success: false, canceled: true, error: t("Claw.AutoUpdater.linuxAuthFailed") };
     }
+    if (result.reason === "auth-rejected") {
+      return { success: false, error: t("Claw.AutoUpdater.linuxAuthRetry") };
+    }
     if (result.reason === "needs-desktop-restart") {
       return { success: false, error: t("Claw.AutoUpdater.linuxNeedsDesktopRestart") };
     }

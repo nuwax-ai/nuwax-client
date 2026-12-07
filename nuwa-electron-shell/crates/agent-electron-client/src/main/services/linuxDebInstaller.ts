@@ -5,7 +5,7 @@
  * 与 electron-updater 的 DebUpdater 是同一种提权方式，区别只在它同步调用 —— 等待授权期间主进程冻结；
  * 这里异步执行。
  *
- * 有终端和 pkttyagent 时，注册进程专属授权代理，避免远程桌面中的请求被物理桌面接收；
+ * 有 script 和 pkttyagent 时，注册进程专属授权代理并使用本地图形对话框；
  * 否则使用桌面自带的授权代理。
  *
  * pkexec 返回安装命令的退出码；它自己的失败只有两个：用户在授权框点了取消是 126，
@@ -24,7 +24,7 @@ export const DEB_INSTALL_SCRIPT =
 
 export type LinuxDebInstallResult =
   | { ok: true }
-  | { ok: false; reason: "unavailable" | "auth-failed" | "install-failed" | "needs-desktop-restart" };
+  | { ok: false; reason: "unavailable" | "auth-failed" | "auth-rejected" | "install-failed" | "needs-desktop-restart" };
 
 export interface LinuxDebInstallOptions {
   debPath: string;
@@ -117,7 +117,10 @@ export async function installLinuxDeb(
   let agent: LinuxDebAuthAgent | null = null;
   try {
     agent = await deps.startAuthAgent?.() ?? null;
-    return await runInstall(deps, options.logPath, pkexec, ["/bin/sh", ...scriptArgs], true);
+    const result = await runInstall(deps, options.logPath, pkexec, ["/bin/sh", ...scriptArgs], true);
+    if (agent?.canceled) return { ok: false, reason: "auth-failed" };
+    if (agent?.credentialSubmitted && !result.ok && result.reason === "unavailable") return { ok: false, reason: "auth-rejected" };
+    return result;
   } catch {
     return { ok: false, reason: "unavailable" };
   } finally {
