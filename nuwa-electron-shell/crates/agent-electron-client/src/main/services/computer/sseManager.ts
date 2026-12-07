@@ -4,6 +4,7 @@
  * 职责：
  * - 维护 sseClients（活跃连接）
  * - 维护 sseEventBuffers（无连接时的早期事件缓冲）
+ * - prompt 结束时无连接则保留终态事件给迟到的连接（settleSsePromptEnd / replayUndeliveredPromptEnd）
  * - 维护 sessionFirstTokenContexts（TTFT 追踪上下文）
  * - 暴露注册/注销/回放/推送 API，供 router.ts 和 index.ts 使用
  */
@@ -131,6 +132,13 @@ const sseEventBuffers = new Map<
   { events: string[]; createdAt: number }
 >();
 
+/**
+ * Sessions whose prompt ended while no SSE client was connected, so the terminal
+ * event sits in `sseEventBuffers` undelivered. The next connector replays it and
+ * gets its stream closed the way a live client's would have been.
+ */
+const undeliveredPromptEnds = new Set<string>();
+
 interface SessionFirstTokenContext {
   requestId?: string;
   projectId?: string;
@@ -157,6 +165,7 @@ function pruneExpiredSseEventBuffers(): void {
       : SSE_EVENT_BUFFER_TTL_MS;
     if (now - buf.createdAt >= ttlMs && !sseClients.has(sessionId)) {
       sseEventBuffers.delete(sessionId);
+      undeliveredPromptEnds.delete(sessionId);
       sessionFirstTokenContexts.delete(sessionId);
     }
   }
@@ -330,6 +339,7 @@ export function setSessionFirstTokenContextForTest(
 export function clearSseEventBuffer(sessionId: string): void {
   if (!sessionId) return;
   sseEventBuffers.delete(sessionId);
+  undeliveredPromptEnds.delete(sessionId);
   clearSessionFirstTokenContext(sessionId);
   clearSsePromptActive(sessionId);
 }
@@ -339,6 +349,7 @@ export function clearSseEventBuffer(sessionId: string): void {
  */
 export function clearAllSseEventBuffers(): void {
   sseEventBuffers.clear();
+  undeliveredPromptEnds.clear();
   sessionFirstTokenContexts.clear();
   activeSsePromptSessions.clear();
 }
@@ -359,6 +370,7 @@ export function closeAndClearAllSseClients(): void {
   }
   sseClients.clear();
   sseEventBuffers.clear();
+  undeliveredPromptEnds.clear();
   sseFirstEventSent.clear();
   sseFirstTokenSent.clear();
   sessionFirstTokenContexts.clear();
@@ -435,6 +447,60 @@ export function closeSseClientsForSession(sessionId: string): void {
   sseClients.delete(sessionId);
   clearSseEventBuffer(sessionId);
   clearSseTimers(sessionId);
+}
+
+/**
+ * A prompt ended (`computer:promptEnd`). Call it after the terminal event has
+ * been pushed.
+ *
+ * With a live client the event was just delivered: close and clear as before.
+ * With no client connected the event sits in the buffer and must stay there —
+ * the frontend opens its progress stream only after `/chat` responds, so a
+ * prompt rejected within those few hundred ms used to lose its `error` here and
+ * the UI stayed "working" forever (2026-12-04). The next connector replays it
+ * via `replayUndeliveredPromptEnd`. If nobody does, it goes with the buffer:
+ * lazily, on the next `pruneExpiredSseEventBuffers` sweep (pushes with no
+ * client connected, buffer TTL 30 s), or on the next /chat, cancel or stop.
+ * There is no timer for it — the same life cycle as every other buffered
+ * session.
+ */
+export function settleSsePromptEnd(sessionId: string, reason?: string): void {
+  if (!sessionId) return;
+  clearSsePromptActive(sessionId);
+  if (!shouldCloseSseAfterPromptEnd(reason)) return;
+  if ((sseClients.get(sessionId)?.length ?? 0) > 0) {
+    closeSseClientsForSession(sessionId);
+    return;
+  }
+  if (!sseEventBuffers.has(sessionId)) return;
+  undeliveredPromptEnds.add(sessionId);
+  clearSseTimers(sessionId);
+}
+
+/**
+ * Delivers a prompt end that no client received live: replays the session's
+ * buffer to `res`, then clears it as a live delivery would have. The caller
+ * ends the stream. Returns the number of replayed events; 0 when there is
+ * nothing to deliver (the mark is consumed either way).
+ */
+export function replayUndeliveredPromptEnd(
+  sessionId: string,
+  res: http.ServerResponse,
+): number {
+  if (!undeliveredPromptEnds.delete(sessionId)) return 0;
+  const buffered = sseEventBuffers.get(sessionId);
+  if (!buffered) return 0;
+  let replayed = 0;
+  for (const eventPayload of buffered.events) {
+    try {
+      writeSsePayload(sessionId, res, eventPayload);
+      replayed++;
+    } catch {
+      break;
+    }
+  }
+  clearSseEventBuffer(sessionId);
+  return replayed;
 }
 
 // ==================== SSE 推送 ====================

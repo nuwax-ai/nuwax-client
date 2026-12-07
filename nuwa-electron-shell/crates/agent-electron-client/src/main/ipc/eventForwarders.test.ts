@@ -24,7 +24,7 @@ vi.mock("../services/computerServer", () => ({
 }));
 
 vi.mock("../services/computer/sseManager", () => ({
-  closeSseClientsForSession: vi.fn(),
+  settleSsePromptEnd: vi.fn(),
   shouldCloseSseAfterPromptEnd: vi.fn(
     (reason?: string) => reason !== "mcp_reconnecting",
   ),
@@ -47,10 +47,7 @@ import {
 } from "./eventForwarders";
 import { agentService } from "../services/engines/unifiedAgent";
 import { pushSseEvent } from "../services/computerServer";
-import {
-  closeSseClientsForSession,
-  shouldCloseSseAfterPromptEnd,
-} from "../services/computer/sseManager";
+import { settleSsePromptEnd } from "../services/computer/sseManager";
 import type { HandlerContext } from "@shared/types/ipc";
 
 function createMockCtx() {
@@ -173,7 +170,7 @@ describe("eventForwarders", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("computer:promptEnd with end_turn closes SSE after push", () => {
+  it("computer:promptEnd pushes the terminal event, then settles the stream with the reason", () => {
     const { ctx } = createMockCtx();
     registerEventForwarders(ctx);
 
@@ -187,12 +184,10 @@ describe("eventForwarders", () => {
       "end_turn",
       expect.objectContaining({ messageType: "sessionPromptEnd" }),
     );
-    expect(shouldCloseSseAfterPromptEnd).toHaveBeenCalledWith("end_turn");
-    expect(closeSseClientsForSession).toHaveBeenCalledWith("ses-1");
+    expect(settleSsePromptEnd).toHaveBeenCalledWith("ses-1", "end_turn");
   });
 
-  it("computer:promptEnd with mcp_reconnecting does not close SSE", () => {
-    vi.mocked(shouldCloseSseAfterPromptEnd).mockReturnValueOnce(false);
+  it("computer:promptEnd with mcp_reconnecting hands the reason through unchanged", () => {
     const { ctx } = createMockCtx();
     registerEventForwarders(ctx);
 
@@ -201,7 +196,11 @@ describe("eventForwarders", () => {
       reason: "mcp_reconnecting",
     });
 
-    expect(pushSseEvent).toHaveBeenCalled();
-    expect(closeSseClientsForSession).not.toHaveBeenCalled();
+    expect(pushSseEvent).toHaveBeenCalledWith(
+      "ses-2",
+      "mcp_reconnecting",
+      expect.objectContaining({ subType: "mcp_reconnecting" }),
+    );
+    expect(settleSsePromptEnd).toHaveBeenCalledWith("ses-2", "mcp_reconnecting");
   });
 });

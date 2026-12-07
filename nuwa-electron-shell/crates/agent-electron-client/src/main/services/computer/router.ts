@@ -52,6 +52,7 @@ import {
   registerSseClient,
   unregisterSseClient,
   replayBufferedEvents,
+  replayUndeliveredPromptEnd,
   clearSseTimers,
   clearSseEventBuffer,
   bindSessionFirstTokenContext,
@@ -803,6 +804,16 @@ export async function handleRequest(
 
       const acpEngine = agentService.getAcpEngine();
       if (!acpEngine || !agentService.hasRunningEngines) {
+        // A prompt that ended before this stream opened still owes its terminal
+        // event; deliver it instead of the idle placeholder.
+        if (replayUndeliveredPromptEnd(sessionId, res) > 0) {
+          log.info(
+            `💤 [HTTP] Agent idle, replayed buffered prompt end and closing stream: session_id=${sessionId}`,
+          );
+          clearSessionFirstTokenContext(sessionId);
+          res.end();
+          return;
+        }
         log.info(
           `💤 [HTTP] Agent idle, sending SessionPromptEnd: session_id=${sessionId}`,
         );
@@ -828,6 +839,19 @@ export async function handleRequest(
       getPerfLogger().info(
         `[PERF] sse.register: ${Date.now() - sseStartTime}ms  session=${sessionId}`,
       );
+
+      // The prompt ended before this stream opened (e.g. rejected within ms of
+      // /chat responding): its terminal event was buffered undelivered. Replay
+      // once and close the stream exactly as a live client's would have been.
+      const settled = replayUndeliveredPromptEnd(sessionId, res);
+      if (settled > 0) {
+        log.info(
+          `[SSE] Replayed ${settled} buffered events, prompt already ended, closing stream: session_id=${sessionId}`,
+        );
+        unregisterSseClient(sessionId, res);
+        res.end();
+        return;
+      }
 
       const replayed = replayBufferedEvents(sessionId, res);
       if (replayed > 0) {
