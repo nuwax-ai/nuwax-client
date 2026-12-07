@@ -14,6 +14,8 @@ name: Linux native build image
 
 on:
   push:
+    # paths 不过滤 tag push；只订阅分支，避免每次发布重复构建和验证镜像。
+    branches: ['**']
     paths:
       - 'docker/linux-native/Dockerfile'
       - 'docker/linux-native/versions.env'
