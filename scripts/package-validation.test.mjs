@@ -104,6 +104,33 @@ test('Windows uses NSIS only, keeps baseline app version, stages no updater file
   assert.equal(f.git('show-ref', '--tags').split('\n').length, 2);
 });
 
+test('Linux validation stages only the private DEB after the glibc gate', async t => {
+  const f = fixture(t), temp = path.join(f.cwd, 'runner-temp'); fs.mkdirSync(temp);
+  const identity = validationIdentity(f.cwd, { ...f.env, VALIDATION_PLATFORMS: 'linux-x64' });
+  const pkgFile = path.join(f.cwd, 'nuwa-electron-shell/crates/agent-electron-client/package.json');
+  fs.mkdirSync(path.dirname(pkgFile), { recursive: true });
+  const original = '{"version":"0.0.0"}'; fs.writeFileSync(pkgFile, original);
+  let checked = false;
+  const stage = await buildValidation(f.cwd, identity, { platform: 'linux', arch: 'x64', temp,
+    prepareFn: async (_cwd, options) => { assert.equal(typeof options.rebuildNative, 'function'); return f.prepared; },
+    packFn: async (_cwd, options) => {
+      assert.equal(options.version, '3.0.23-beta.3');
+      assert.deepEqual(JSON.parse(fs.readFileSync(pkgFile)).build.linux.target, ['deb']);
+      fs.mkdirSync(options.output, { recursive: true });
+      fs.writeFileSync(path.join(options.output, 'Nuwax.deb'), 'complete-deb');
+      fs.writeFileSync(path.join(options.output, 'latest-linux.yml'), 'must-not-ship');
+    },
+    verifyLinuxFn: async () => { checked = true; },
+  });
+  assert.equal(checked, true);
+  assert.equal(fs.readFileSync(pkgFile, 'utf8'), original);
+  assert.equal(fs.readdirSync(stage).length, 2);
+  const receipt = JSON.parse(fs.readFileSync(path.join(stage, 'validation-context.json')));
+  assert.equal(receipt.platform, 'linux');
+  assert.equal(receipt.published, false);
+  assert.match(receipt.acceptance, /not an official release/);
+});
+
 test('a failed pack restores metadata, MSI and empty output are refused before artifact upload', async t => {
   const f = fixture(t), temp = path.join(f.cwd, 'temp'); fs.mkdirSync(temp);
   const pkgFile = path.join(f.cwd, 'nuwa-electron-shell/crates/agent-electron-client/package.json');
