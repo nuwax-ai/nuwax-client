@@ -297,7 +297,8 @@ export async function prepare(root, options = {}) {
     if (state.native?.key !== nativeKey || state.native?.artifact !== inputDigest([native]) || !fileReady(native)) {
       // better-sqlite3 13 是 Node-API 模块，自带预编译产物，electron-rebuild 不再编译；
       // 这里强制从源码构建，产物路径与打包配置保持一致。
-      await tools.npmRun(p.client, 'rebuild:better-sqlite3', [], { env });
+      if (opt.rebuildNative) await opt.rebuildNative();
+      else await tools.npmRun(p.client, 'rebuild:better-sqlite3', [], { env });
       if (!fileReady(native)) throw new Error('[prepare] better_sqlite3.node 未生成；检查 Python 和系统 C/C++ 构建工具');
     }
     await tools.run(electron, ['-e', "const db = new (require('better-sqlite3'))(':memory:'); db.prepare('select 1').get(); db.close()"], { cwd: p.client, env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, capture: true });
