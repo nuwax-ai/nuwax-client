@@ -1,4 +1,4 @@
-import { BrowserWindow } from "electron";
+import { BrowserWindow, nativeImage } from "electron";
 import { t } from "./i18n";
 
 export interface LinuxAuthDialog {
@@ -13,6 +13,8 @@ export function showLinuxAuthDialog(attempt: number, identityPrompt?: string): L
     width: 440, height: identityPrompt ? 400 : 300, resizable: false,
     parent, modal: Boolean(parent), alwaysOnTop: true, show: false,
     title: t("Claw.AutoUpdater.linuxAuthTitle"), autoHideMenuBar: true,
+    // A transparent icon keeps the native title bar without a fallback application icon.
+    icon: nativeImage.createFromBitmap(Buffer.alloc(4), { width: 1, height: 1 }),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: "nuwax-linux-update-auth" },
   });
   let resolveResult!: (answer: string | null) => void;
