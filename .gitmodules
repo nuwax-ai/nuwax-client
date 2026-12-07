@@ -1,7 +1,7 @@
 [submodule "nuwax"]
 	path = nuwax
 	url = https://github.com/nuwax-ai/nuwax.git
-	branch = codex/beta31-pdf-backport
+	branch = codex/reasoning-control-release-gates
 [submodule "nuwax-dist"]
 	path = nuwax-dist
 	url = https://github.com/nuwax-ai/nuwax-dist.git
