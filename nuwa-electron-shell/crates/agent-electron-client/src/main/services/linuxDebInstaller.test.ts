@@ -66,6 +66,26 @@ describe("installLinuxDeb", () => {
     expect(closeLog).toHaveBeenCalledWith(42);
   });
 
+  it("先注册授权代理，安装结束后释放代理", async () => {
+    const dispose = vi.fn(async () => {});
+    const startAuthAgent = vi.fn(async () => ({ dispose }));
+    const { deps, calls } = makeDeps([0], { startAuthAgent });
+    expect(await installLinuxDeb(baseOptions(), deps)).toEqual({ ok: true });
+    expect(startAuthAgent).toHaveBeenCalledOnce();
+    expect(calls).toHaveLength(1);
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it("代理启动失败时不启动安装，取消授权时释放代理", async () => {
+    const failed = makeDeps([], { startAuthAgent: async () => { throw new Error("no terminal"); } });
+    expect(await installLinuxDeb(baseOptions(), failed.deps)).toEqual({ ok: false, reason: "unavailable" });
+    expect(failed.calls).toHaveLength(0);
+    const dispose = vi.fn(async () => {});
+    const canceled = makeDeps([126], { startAuthAgent: async () => ({ dispose }) });
+    expect(await installLinuxDeb(baseOptions(), canceled.deps)).toEqual({ ok: false, reason: "auth-failed" });
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
   it("用户在系统授权框点了取消（126），归为授权未通过", async () => {
     const { deps, closeLog } = makeDeps([126]);
 

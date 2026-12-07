@@ -1,14 +1,12 @@
 /**
  * Linux deb 安装形态的客户端内升级。
  *
- * 授权与安装是同一次 pkexec 调用：密码框由桌面自带的 polkit 授权代理弹出，密码不经过本进程，
- * 也不依赖 zenity 这类外部工具（统信 UOS 不带 zenity，sudo -A 没有它们就直接拒绝）。
+ * 授权与安装是同一次 pkexec 调用，密码由系统 polkit 处理，不经过本进程。
  * 与 electron-updater 的 DebUpdater 是同一种提权方式，区别只在它同步调用 —— 等待授权期间主进程冻结；
  * 这里异步执行。
  *
- * 客户端进程不在登录会话里（Chromium 会把自己移进 systemd 用户作用域），本机桌面上 polkit 仍会把
- * 授权框弹到当前活跃的图形会话（统信 UOS 20 Pro 1050 实测）。远程桌面下授权框会出现在物理屏幕上，
- * 这种场景不在支持范围内：用户取消或一直不应答，都不会安装任何东西。
+ * 有终端和 pkttyagent 时，注册进程专属授权代理，避免远程桌面中的请求被物理桌面接收；
+ * 否则使用桌面自带的授权代理。
  *
  * pkexec 返回安装命令的退出码；它自己的失败只有两个：用户在授权框点了取消是 126，
  * 拿不到授权或出错是 127（例如桌面上没有授权代理）。
@@ -18,6 +16,7 @@ import { spawn as nodeSpawn } from "child_process";
 import type { ChildProcess, SpawnOptions } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
+import { startLinuxDebAuthAgent, type LinuxDebAuthAgent } from "./linuxDebAuthAgent";
 
 /** $1 = deb 路径。dpkg 因依赖缺失失败时由 apt-get 补齐依赖并完成配置。 */
 export const DEB_INSTALL_SCRIPT =
@@ -40,6 +39,7 @@ export interface LinuxDebInstallerDeps {
   readProcessStatus: () => string;
   openLog: (logPath: string) => number;
   closeLog: (fd: number) => void;
+  startAuthAgent?: () => Promise<LinuxDebAuthAgent | null>;
 }
 
 /** pkexec 自身的退出码；安装命令几乎不会以这两个值结束。 */
@@ -74,6 +74,7 @@ const defaultDeps: LinuxDebInstallerDeps = {
   readProcessStatus: () => fs.readFileSync("/proc/self/status", "utf8"),
   openLog: openLogFile,
   closeLog: (fd) => fs.closeSync(fd),
+  startAuthAgent: () => startLinuxDebAuthAgent(findCommandInPath),
 };
 
 function hasNoNewPrivileges(readProcessStatus: () => string): boolean {
@@ -111,8 +112,17 @@ export async function installLinuxDeb(
   }
   const pkexec = deps.findCommand("pkexec");
   if (!pkexec) return { ok: false, reason: "unavailable" };
-  // pkexec 只接受绝对路径的程序，并在最小环境里运行它：非交互前端由脚本自己导出。
-  return runInstall(deps, options.logPath, pkexec, ["/bin/sh", ...scriptArgs], true);
+  // 进程专属代理在当前显示器接收认证，避免 polkit 把请求交给另一个桌面会话。
+  // 不支持终端代理的系统继续使用桌面自带的图形授权代理。
+  let agent: LinuxDebAuthAgent | null = null;
+  try {
+    agent = await deps.startAuthAgent?.() ?? null;
+    return await runInstall(deps, options.logPath, pkexec, ["/bin/sh", ...scriptArgs], true);
+  } catch {
+    return { ok: false, reason: "unavailable" };
+  } finally {
+    await agent?.dispose();
+  }
 }
 
 async function runInstall(
