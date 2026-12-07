@@ -68,7 +68,7 @@ describe("installLinuxDeb", () => {
 
   it("先注册授权代理，安装结束后释放代理", async () => {
     const dispose = vi.fn(async () => {});
-    const startAuthAgent = vi.fn(async () => ({ dispose }));
+    const startAuthAgent = vi.fn(async () => ({ dispose, canceled: false, credentialSubmitted: false }));
     const { deps, calls } = makeDeps([0], { startAuthAgent });
     expect(await installLinuxDeb(baseOptions(), deps)).toEqual({ ok: true });
     expect(startAuthAgent).toHaveBeenCalledOnce();
@@ -81,9 +81,19 @@ describe("installLinuxDeb", () => {
     expect(await installLinuxDeb(baseOptions(), failed.deps)).toEqual({ ok: false, reason: "unavailable" });
     expect(failed.calls).toHaveLength(0);
     const dispose = vi.fn(async () => {});
-    const canceled = makeDeps([126], { startAuthAgent: async () => ({ dispose }) });
+    const canceled = makeDeps([126], { startAuthAgent: async () => ({ dispose, canceled: false, credentialSubmitted: false }) });
     expect(await installLinuxDeb(baseOptions(), canceled.deps)).toEqual({ ok: false, reason: "auth-failed" });
     expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it("图形授权取消后将 pkexec 的 127 归为用户取消", async () => {
+    const { deps } = makeDeps([127], { startAuthAgent: async () => ({ canceled: true, credentialSubmitted: false, dispose: async () => {} }) });
+    expect(await installLinuxDeb(baseOptions(), deps)).toEqual({ ok: false, reason: "auth-failed" });
+  });
+
+  it("输入密码后系统拒绝授权时报告授权失败", async () => {
+    const { deps } = makeDeps([127], { startAuthAgent: async () => ({ canceled: false, credentialSubmitted: true, dispose: async () => {} }) });
+    expect(await installLinuxDeb(baseOptions(), deps)).toEqual({ ok: false, reason: "auth-rejected" });
   });
 
   it("用户在系统授权框点了取消（126），归为授权未通过", async () => {

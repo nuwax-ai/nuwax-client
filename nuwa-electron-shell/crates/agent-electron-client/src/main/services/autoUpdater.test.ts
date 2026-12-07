@@ -1585,6 +1585,17 @@ describe("Linux deb 安装形态", () => {
     expect(mockAppQuit).toHaveBeenCalledTimes(1);
   });
 
+  it("图形授权密码被拒绝时显示错误并允许重试", async () => {
+    mockDebPackage();
+    const mod = await importFreshWithUpdaterMock();
+    mod.initAutoUpdater(() => null);
+    emitUpdaterEvent("update-downloaded", { version: "0.9.5", downloadedFile: DEB_PATH });
+    mockInstallLinuxDeb.mockResolvedValueOnce({ ok: false, reason: "auth-rejected" });
+    expect(await mod.installUpdate()).toEqual({ success: false, error: "Claw.AutoUpdater.linuxAuthRetry" });
+    expect(mod.getUpdateState()).toMatchObject({ status: "error", error: "Claw.AutoUpdater.linuxAuthRetry" });
+    expect(mockAppQuit).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["unavailable", "Claw.AutoUpdater.linuxManualInstall"],
     ["install-failed", "Claw.AutoUpdater.linuxInstallFailed"],
