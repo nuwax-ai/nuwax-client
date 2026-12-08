@@ -38,11 +38,10 @@
 
 ### 受保护分支：禁止直接提交
 
-- **禁止直接 commit / merge / push** 到 `main`、`master` 和所有 `release/*`（策略见 `.codex/protected-branches.json`）。
-- 硬护栏已接入：`.codex/hooks.json` 与 `.claude/settings.json` 会在执行前拦截对受保护分支的直接 `commit / merge / cherry-pick / push`；首次检出后运行 `npm run hooks:install` 启用本机 `.git/hooks/pre-push` 硬拦截（`npm run release` 内部推送已内置授权放行）。
+- **禁止直接 commit / merge / push** 到 `main`、`master` 和所有 `release/*`。
 - 一切改动先落到工作分支，再通过 PR 合入。agent 自建分支统一用 `codex/<type>-<slug>`（如 `codex/fix-linux-graphical-auth`）；人工分支可用 `feat/…`、`fix/…`，合入路径相同。
 - **Worktree 纪律**：按需最多为单个任务建 1 个 worktree；PR 合并或关闭后立刻 `git worktree remove` 并删除本地分支，不留废弃目录。
-- 不允许「先合进 release 再补 PR」「先直接提交再说」。仅人可执行的例外：发版流程（`npm run release`）产生的 merge 与 tag、经用户当场明确授权的回滚热修（人工在宿主终端设置 `NUWAX_ALLOW_PROTECTED_PUSH=1` / `NUWAX_ALLOW_PROTECTED_GIT=1` 放行）。agent 不得自行执行这些例外。
+- 不允许「先合进 release 再补 PR」「先直接提交再说」。仅人可执行的例外：发版流程（`npm run release`）产生的 merge 与 tag、经用户当场明确授权的回滚热修。agent 不得自行执行这些例外。
 
 ### PR 规则
 
