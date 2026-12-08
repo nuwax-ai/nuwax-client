@@ -32,6 +32,32 @@
 - 涉及同一批代码且输入、环境仍有效的验证结果可复用。集成/发布仍执行 CI 完整门禁；平台相关行为保留相应实机或安装包验收。审查和验证按风险选取，不要求机械重复五遍或重复生成报告。
 - 凭据、页面来源授权、产品数据隔离、宿主桥契约和发布来源校验继续保留；已取消的 plan hook 不应随工具升级重新启用。
 
+## 提交与合并规则（PR 必经，三仓库统一）
+
+适用于所有人和所有 agent（Codex / Claude Code / ZCode / Cursor）。`nuwax-client`、`nuwax`、`nuwax-mobile` 三仓同一份，只有「受保护分支 / 目标分支 / 质量门」按仓库不同。
+
+### 受保护分支：禁止直接提交
+
+- **禁止直接 commit / merge / push** 到 `main` 和所有 `release/*`。
+- 一切改动先落到工作分支，再通过 PR 合入。agent 自建分支统一用 `codex/<type>-<slug>`（如 `codex/fix-linux-graphical-auth`）；人工分支可用 `feat/…`、`fix/…`，合入路径相同。
+- 不允许「先合进 release 再补 PR」「先直接提交再说」。仅人可执行的例外：发版流程（`npm run release`）产生的 merge 与 tag、经用户当场明确授权的回滚热修。agent 不得自行执行这些例外。
+
+### PR 规则
+
+- PR 开在 GitHub，目标分支 = 当前 release 线（如 `release/v3.4.0`）；没有进行中的 release 线时进 `main`。拿不准先问用户，不要猜。
+- 标题用 conventional commits：`type(scope): 中文描述`，type 取 `feat|fix|perf|refactor|docs|test|build|chore|revert`；修 bug 带需求或问题编号（如 `NW-572`）。
+- 描述必须写全四项，缺一项不算开完：① 改了什么、为什么；② 怎么验证的（命令 + 结果；安装包验收记录的路径）；③ 没验证的部分与风险（「安装包未验」「仅单测」要明写）；④ 关联的 issue / 需求 / 资料库文档。
+- 一个 PR 只做一件事；修复附复现步骤或验收记录，文档与验收记录随同一个 PR 提交，不另开线程。
+- PR 开出来后把链接发给用户。**agent 不自行合并**，除非用户明确说「合并」；CI 未绿、冲突未解时不得报告「已完成」。
+- 分支推送到 `origin`（GitHub `nuwax-ai/nuwax-client`），不强推。
+
+### 提交前自查
+
+- 只提交源码与文档。`nuwax/dist/`、打包输出、日志、`.env*`、证书一律不提交；`nuwax/`、`nuwax-dist/` 只按 pin 流程更新（见上文）。
+- 跑覆盖改动的最小质量门，并把结果写进 PR 描述：`npm run test:commercial`，或覆盖改动的最小 vitest 子集；安装 / 升级相关改动另附安装包验收记录。
+- commit message 同 conventional 格式。
+- 已经误提交到受保护分支：不要自行 reset 或 force push，停下来告诉用户，由用户决定回退还是补 PR。
+
 ## 术语速记：Nuwax 客户端 vs nuwax 前端（同名不同物）
 
 - **Nuwax 客户端**（文档/对话中也称**商业版**，相对社区版 NuwaClaw）= 本仓（nuwax-client）产出的 Electron 桌面壳产品：productName=Nuwax、identifier=nuwax、数据目录 `~/.nuwax`、通道 nuwax-electron。
@@ -58,7 +84,7 @@
 - 企业登录和设置页修改域名必须共用 configureServerHost；不得直接写域名后继续使用旧 cookie 会话或代理配置。
 - 未登录只运行页面所需的 loopback gateway。商业版不按端口杀未知进程，避免干扰 NuwaClaw/CLI。
 - **壳（`nuwa-electron-shell/`）是本仓直接维护的源码目录**。客户端能力、产品行为和构建实现都随 nuwax-client 提交与评审，开发和发布入口统一从仓库根执行。
-- 门禁命令：`npm run test:commercial`（不注入构建身份，保留缺省值与专项身份断言）；CI（ci.yml）单 commercial job。提测还须验证真实安装包。分支模型为单主干（feat 线 PR 进 main）；仅 `nuwax/`、`nuwax-dist/` 仍为 submodule pin，勿 rebase 改写已 pin 的 SHA。
+- 门禁命令：`npm run test:commercial`（不注入构建身份，保留缺省值与专项身份断言）；CI（ci.yml）单 commercial job。提测还须验证真实安装包。分支模型为单主干：feat 线 PR 进当前 `release/vX.Y.Z`（没有进行中的 release 线时进 `main`），见「提交与合并规则」；仅 `nuwax/`、`nuwax-dist/` 仍为 submodule pin，勿 rebase 改写已 pin 的 SHA。
 
 ## 文件面板回归边界
 
