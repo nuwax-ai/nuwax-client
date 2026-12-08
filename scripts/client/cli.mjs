@@ -54,7 +54,17 @@ export async function main(argv = process.argv.slice(2)) {
     pack: async () => (await import('./pack.mjs')).pack(root, options),
     setup: async () => (await import('./prepare.mjs')).prepare(root, options),
     'sub:update': async () => (await import('./update.mjs')).update(root, options),
-    release: async () => (await import('./release.mjs')).release(root, options),
+    release: async () => {
+      if (options.dryRun) return (await import('./release.mjs')).release(root, options);
+      const prev = process.env.NUWAX_ALLOW_PROTECTED_PUSH;
+      process.env.NUWAX_ALLOW_PROTECTED_PUSH = '1';
+      try {
+        return await (await import('./release.mjs')).release(root, options);
+      } finally {
+        if (prev === undefined) delete process.env.NUWAX_ALLOW_PROTECTED_PUSH;
+        else process.env.NUWAX_ALLOW_PROTECTED_PUSH = prev;
+      }
+    },
   };
   if (!actions[command]) throw new Error('Unknown command: ' + command);
   if (options.noCommit && options.push) throw new Error('--no-commit cannot be combined with --push');

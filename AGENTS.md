@@ -38,13 +38,15 @@
 
 ### 受保护分支：禁止直接提交
 
-- **禁止直接 commit / merge / push** 到 `main` 和所有 `release/*`。
+- **禁止直接 commit / merge / push** 到 `main`、`master` 和所有 `release/*`（策略见 `.codex/protected-branches.json`）。
+- 硬护栏已接入：`.codex/hooks.json` 与 `.claude/settings.json` 会在执行前拦截对受保护分支的直接 `commit / merge / cherry-pick / push`；首次检出后运行 `npm run hooks:install` 启用本机 `.git/hooks/pre-push` 硬拦截（`npm run release` 内部推送已内置授权放行）。
 - 一切改动先落到工作分支，再通过 PR 合入。agent 自建分支统一用 `codex/<type>-<slug>`（如 `codex/fix-linux-graphical-auth`）；人工分支可用 `feat/…`、`fix/…`，合入路径相同。
-- 不允许「先合进 release 再补 PR」「先直接提交再说」。仅人可执行的例外：发版流程（`npm run release`）产生的 merge 与 tag、经用户当场明确授权的回滚热修。agent 不得自行执行这些例外。
+- **Worktree 纪律**：按需最多为单个任务建 1 个 worktree；PR 合并或关闭后立刻 `git worktree remove` 并删除本地分支，不留废弃目录。
+- 不允许「先合进 release 再补 PR」「先直接提交再说」。仅人可执行的例外：发版流程（`npm run release`）产生的 merge 与 tag、经用户当场明确授权的回滚热修（人工在宿主终端设置 `NUWAX_ALLOW_PROTECTED_PUSH=1` / `NUWAX_ALLOW_PROTECTED_GIT=1` 放行）。agent 不得自行执行这些例外。
 
 ### PR 规则
 
-- PR 开在 GitHub，目标分支 = 当前 release 线（如 `release/v3.4.0`）；没有进行中的 release 线时进 `main`。拿不准先问用户，不要猜。
+- PR 开在 GitHub，目标分支 = 当前活跃 `release/vX.Y.Z` 线，以最近合并的 PR 为准（`gh pr list --state merged --limit 5`）；没有进行中的 release 线时进 `main`。拿不准先问用户，不要猜。
 - 标题用 conventional commits：`type(scope): 中文描述`，type 取 `feat|fix|perf|refactor|docs|test|build|chore|revert`；修 bug 带需求或问题编号（如 `NW-572`）。
 - 描述必须写全四项，缺一项不算开完：① 改了什么、为什么；② 怎么验证的（命令 + 结果；安装包验收记录的路径）；③ 没验证的部分与风险（「安装包未验」「仅单测」要明写）；④ 关联的 issue / 需求 / 资料库文档。
 - 一个 PR 只做一件事；修复附复现步骤或验收记录，文档与验收记录随同一个 PR 提交，不另开线程。
@@ -61,7 +63,7 @@
 ## 术语速记：Nuwax 客户端 vs nuwax 前端（同名不同物）
 
 - **Nuwax 客户端**（文档/对话中也称**商业版**，相对社区版 NuwaClaw）= 本仓（nuwax-client）产出的 Electron 桌面壳产品：productName=Nuwax、identifier=nuwax、数据目录 `~/.nuwax`、通道 nuwax-electron。
-- **nuwax 前端** = 仓库 [nuwax-ai/nuwax](https://github.com/nuwax-ai/nuwax)（包名 `nuwax-frontend`）：线上 PC web 与客户端 webview 内嵌 UI **同源**；本仓以壳根 `nuwax/` submodule 引用源码（当前 feat-2026.11 线 pin），`nuwax-dist/` submodule 固定对应产物仓 `main`。`nuwax/dist` 仅作本地构建暂存，永不提交源码仓；mac dev 另有独立检出 `~/workspace/nuwax`。
+- **nuwax 前端** = 仓库 [nuwax-ai/nuwax](https://github.com/nuwax-ai/nuwax)（包名 `nuwax-frontend`）：线上 PC web 与客户端 webview 内嵌 UI **同源**；本仓以壳根 `nuwax/` submodule 引用当前前端版本线源码（具体分支以 `.gitmodules` 为准），`nuwax-dist/` submodule 固定对应产物仓 `main`。`nuwax/dist` 仅作本地构建暂存，永不提交源码仓；mac dev 另有独立检出 `~/workspace/nuwax`。
 - 判别口径：代码/请求里作为**宿主标识**出现的 `nuwax`（`x-client-type` 头、桥 `getProduct()`/HostProductId）指「Nuwax 客户端宿主」，与前端仓名同字不同义；作为仓库名/包名/路径/分支出现则指前端项目。详见 README「术语区分」一节。
 
 ## Agent / 开发者脚本入口
@@ -75,7 +77,7 @@
 
 ## 当前发布排除项（2026-11-02）
 
-- 按用户决定，终端持久化、跨会话终端保活、多终端及运行实例管理暂不进入 `release/v3.1.0`。更新 `nuwax/` 源码与 `nuwax-dist/` 产物 pin 时须同时核对排除项，不能从 `feat-2026.11` / `dev` / `test` 间接带入。候选保留在独立历史/分支，重新纳入须用户明确授权；任务终态恢复修复（NW-081）继续保留。
+- 按用户决定，终端持久化、跨会话终端保活、多终端及运行实例管理暂不进入 `release/*`（自 `release/v3.1.0` 起延续生效）。更新 `nuwax/` 源码与 `nuwax-dist/` 产物 pin 时须同时核对排除项，不能从当前前端需求线 / `dev` / `test` 间接带入。候选保留在独立历史/分支，重新纳入须用户明确授权；任务终态恢复修复（NW-081）继续保留。
 
 ## 商业版登录与服务边界
 
