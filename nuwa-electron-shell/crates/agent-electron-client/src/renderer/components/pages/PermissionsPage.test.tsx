@@ -93,6 +93,14 @@ it("offers drag-add only for list-type rows and never for toggles", () => {
   expect(html).toContain("Claw.PermissionGuide.badgeRecommended");
   expect(html).toContain("Claw.PermissionGuide.badgeRequired");
 });
+it.each(["microphone", "camera"] as const)("marks %s as required and shows its guidance", (key) => {
+  h.snapshot!.items = [{ key, status: "denied", probe: "denied" }];
+  h.target = key;
+  const html = renderToStaticMarkup(<PermissionsPage />);
+  expect(html).toContain("Claw.PermissionGuide.badgeRequired");
+  expect(html).toContain(`Claw.PermissionGuide.step.${key}.step1`);
+  expect(html).not.toContain("Claw.PermissionGuide.dragAdd");
+});
 it("keeps helper rows draggable only while a helper bundle path exists", () => {
   h.snapshot!.items = [
     { key: "helper_accessibility", status: "denied", probe: "denied" },

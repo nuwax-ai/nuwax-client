@@ -27,6 +27,8 @@ describe("macOS notification settings entry", () => {
     ["screen_recording", "Privacy_ScreenCapture"],
     ["accessibility", "Privacy_Accessibility"],
     ["file_access", "Privacy_AllFiles"],
+    ["microphone", "Privacy_Microphone"],
+    ["camera", "Privacy_Camera"],
   ] as const)(
     "maps %s and falls back to Privacy & Security",
     async (key, suffix) => {

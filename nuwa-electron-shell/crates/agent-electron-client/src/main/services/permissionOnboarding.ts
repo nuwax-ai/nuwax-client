@@ -124,6 +124,12 @@ export function getPermissionSnapshot(): Promise<PermissionSnapshot> {
       ],
       ["file_access", probeFullDiskAccess],
       ["notifications", checkMacNotificationPermission],
+      ...(["microphone", "camera"] as const).map((key): [PermissionKey, () => PermissionProbe] => [
+        key, () => {
+          const status = systemPreferences.getMediaAccessStatus(key);
+          return status === "granted" ? "granted" : status === "unknown" ? "unknown" : "denied";
+        },
+      ]),
     ];
     const adapter = helper;
     if (adapter) {
@@ -159,6 +165,18 @@ export async function openGuidedPermissionSettings(
   if (key === "helper_accessibility" || key === "helper_screen_recording") {
     if (!helper?.appPath?.() || !(await helper.enabled?.())) return false;
     return openMacPrivacySettings(key === "helper_accessibility" ? "accessibility" : "screen_recording");
+  }
+  if (key === "microphone" || key === "camera") {
+    try {
+      const status = systemPreferences.getMediaAccessStatus(key);
+      if (status === "not-determined") {
+        await systemPreferences.askForMediaAccess(key);
+        return true;
+      }
+    } catch (error) {
+      log.warn("[Permissions] media request failed", error);
+    }
+    return openMacPrivacySettings(key);
   }
   // Screen Recording has no add-app button. This explicit row action must
   // register the host with TCC before opening the pane on a fresh install.

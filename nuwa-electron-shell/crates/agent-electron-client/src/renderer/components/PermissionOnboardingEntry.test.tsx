@@ -45,11 +45,18 @@ it("respects skip/completion and waits for startup readiness", async () => {
   h.effects.forEach((effect) => effect());
   expect(h.snapshot).not.toHaveBeenCalled();
   h.effects = [];
-  h.snapshot.mockResolvedValue({ platform: "darwin", seen: true });
+  h.snapshot.mockResolvedValue({ platform: "darwin", seen: true, items: [] });
   PermissionOnboardingEntry({ ready: true, onOpen: h.open });
   h.effects.forEach((effect) => effect());
   await Promise.resolve();
   expect(h.open).not.toHaveBeenCalled();
+});
+it.each(["microphone", "camera"])("shows the guide at startup when %s is missing even if seen before", async (key) => {
+  h.snapshot.mockResolvedValue({ platform: "darwin", seen: true, items: [{ key, probe: "denied" }] });
+  PermissionOnboardingEntry({ ready: true, onOpen: h.open });
+  h.effects.forEach((effect) => effect());
+  await Promise.resolve();
+  expect(h.open).toHaveBeenCalledWith("overview");
 });
 it("keeps a feature-targeted step instead of overwriting it with a late overview", async () => {
   let resolve!: (value: unknown) => void;

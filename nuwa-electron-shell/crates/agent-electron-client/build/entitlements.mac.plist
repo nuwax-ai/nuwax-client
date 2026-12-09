@@ -20,6 +20,12 @@
     <key>com.apple.security.network.server</key>
     <true/>
 
+    <!-- 会议音视频设备（macOS Hardened Runtime） -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+    <key>com.apple.security.device.camera</key>
+    <true/>
+
     <!-- 文件访问 (读写工作区文件) -->
     <key>com.apple.security.files.user-selected.read-write</key>
     <true/>

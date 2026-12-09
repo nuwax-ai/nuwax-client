@@ -18,6 +18,10 @@ const MAC_PRIVACY_PANE_URLS = {
     "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
   notifications:
     "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
+  microphone:
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+  camera:
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera",
 } as const;
 
 export type MacPrivacyPane = keyof typeof MAC_PRIVACY_PANE_URLS;
