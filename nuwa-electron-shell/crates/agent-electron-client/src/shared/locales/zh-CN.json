@@ -1315,8 +1315,6 @@
   "Claw.PermissionGuide.later": "稍后设置",
   "Claw.PermissionGuide.done": "完成",
   "Claw.PermissionGuide.progress": "{0} / {1} 项已授权",
-  "Claw.PermissionGuide.start": "开始设置",
-  "Claw.PermissionGuide.overview": "权限总览",
   "Claw.PermissionGuide.previous": "上一步",
   "Claw.PermissionGuide.next": "下一步",
   "Claw.PermissionGuide.openSettings": "打开系统设置",

@@ -116,6 +116,40 @@ it("keeps helper rows draggable only while a helper bundle path exists", () => {
   const withPath = renderToStaticMarkup(<PermissionsPage />);
   expect(withPath).toContain("Claw.PermissionGuide.dragAdd");
 });
+it("opens the overview on the first permission that still needs attention", () => {
+  h.target = "overview";
+  h.snapshot!.items = [
+    { key: "screen_recording", status: "granted", probe: "granted" },
+    { key: "file_access", status: "denied", probe: "denied" },
+  ];
+  const html = renderToStaticMarkup(<PermissionsPage />);
+  expect(html).toContain("Claw.PermissionGuide.step.fileAccess.step1");
+  expect(html).not.toContain("Claw.PermissionGuide.step.screenRecording.step1");
+  expect(html).toContain('id="permission-row-screen_recording"');
+  expect(html).toContain('id="permission-row-file_access"');
+});
+it("announces the status of every listed permission", () => {
+  const html = renderToStaticMarkup(<PermissionsPage />);
+  expect(html.match(/Claw\.PermissionGuide\.status\.denied/g)?.length).toBe(2);
+  expect(html.match(/Claw\.PermissionGuide\.status\.unknown/g)?.length).toBe(1);
+});
+it("does not suggest a restart before the user has tried to grant a permission", () => {
+  const html = renderToStaticMarkup(<PermissionsPage />);
+  expect(html).not.toContain("Claw.PermissionGuide.restartIfNeeded");
+  expect(html).not.toContain("Claw.PermissionGuide.restartHelp");
+  expect(html).toContain("Claw.PermissionGuide.openSettings");
+});
+it("asks for a restart as soon as a grant is waiting for one", () => {
+  h.snapshot!.items[0] = {
+    key: "screen_recording",
+    status: "restart_required",
+    probe: "granted",
+  };
+  const html = renderToStaticMarkup(<PermissionsPage />);
+  expect(html).toContain("Claw.PermissionGuide.restartHelp");
+  expect(html).toMatch(/Claw\.PermissionGuide\.restart\s*</);
+  expect(html).not.toContain("Claw.PermissionGuide.restartIfNeeded");
+});
 it("does not count disabled helper permissions as required or offer their buttons", () => {
   h.snapshot!.helperAvailable = true;
   h.snapshot!.helperAppAvailable = true;

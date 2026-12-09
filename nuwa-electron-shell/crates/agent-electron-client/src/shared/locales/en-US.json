@@ -1315,8 +1315,6 @@
   "Claw.PermissionGuide.later": "Set up later",
   "Claw.PermissionGuide.done": "Done",
   "Claw.PermissionGuide.progress": "{0} of {1} permissions granted",
-  "Claw.PermissionGuide.start": "Start setup",
-  "Claw.PermissionGuide.overview": "Overview",
   "Claw.PermissionGuide.previous": "Previous",
   "Claw.PermissionGuide.next": "Next",
   "Claw.PermissionGuide.openSettings": "Open System Settings",
