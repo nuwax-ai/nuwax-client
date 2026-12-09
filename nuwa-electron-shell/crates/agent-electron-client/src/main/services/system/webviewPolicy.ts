@@ -8,7 +8,7 @@
  */
 
 import { redactLocalFileUrl } from "@shared/features/local-files/contract";
-import { app, session as electronSession, BrowserWindow, dialog } from "electron";
+import { app, session as electronSession, BrowserWindow, dialog, systemPreferences } from "electron";
 import type { HandlerDetails, BrowserWindowConstructorOptions, Session, WebContents, WebPreferences, WindowOpenHandlerResponse } from "electron";
 import * as path from "path";
 import log from "electron-log";
@@ -84,12 +84,33 @@ function configurePermissionHandlers(ses: Session, allowed: ReadonlySet<string>)
       const trusted = ses !== electronSession.defaultSession ||
         APP_NAME_IDENTIFIER !== "nuwax" ||
         isTrustedPermissionSource(contents, details?.requestingUrl);
-      if (allowed.has(permission) && (trusted || ALLOWED_EXTERNAL_PERMISSIONS.has(permission))) {
-        callback(true);
-      } else {
+      if (!allowed.has(permission) || (!trusted && !ALLOWED_EXTERNAL_PERMISSIONS.has(permission))) {
         log.warn(`[WebviewPolicy] Denied permission request: ${permission}`);
         callback(false);
+        return;
       }
+      if (process.platform !== "darwin" || APP_NAME_IDENTIFIER !== "nuwax" || permission !== "media") {
+        callback(true);
+        return;
+      }
+      const mediaTypes = "mediaTypes" in details ? details.mediaTypes : undefined;
+      const devices = [...new Set(mediaTypes ?? [])].map((type) => type === "audio" ? "microphone" as const : "camera" as const);
+      if (!devices.length) {
+        callback(false);
+        return;
+      }
+      void (async () => {
+        try {
+          for (const device of devices) {
+            if (!(await systemPreferences.askForMediaAccess(device))) return callback(false);
+          }
+          // The user may have navigated or switched the business domain while the OS prompt was open.
+          callback(ses !== electronSession.defaultSession || isTrustedPermissionSource(contents, details.requestingUrl));
+        } catch {
+          log.warn("[WebviewPolicy] macOS media authorization failed");
+          callback(false);
+        }
+      })();
     },
   );
 

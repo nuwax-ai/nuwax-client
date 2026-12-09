@@ -41,13 +41,15 @@ const mocks = vi.hoisted(() => {
   });
   return { findViews, focused: null as unknown, owner: null as unknown,
     browserAvailable: true, createBrowserPage: vi.fn(), notifyAgentBrowserNewWindow: vi.fn(), isAgentOwnedPage: vi.fn(() => false), openExternal: vi.fn(async () => undefined), appOn: vi.fn(), showMessageBoxSync: vi.fn(), defaultSession, partitionSessions, fromPartition, popupWindows,
-    attachHostActivityBusinessWindow: vi.fn(), trustInitialBusinessNavigation: vi.fn() };
+    attachHostActivityBusinessWindow: vi.fn(), trustInitialBusinessNavigation: vi.fn(),
+    askForMediaAccess: vi.fn(async (_device: string) => true) };
 });
 const settings = new Map<string, unknown>();
 vi.mock("../../features", () => ({ isDesktopBrowserAvailable: () => mocks.browserAvailable, createDesktopBrowserPage: mocks.createBrowserPage, notifyAgentBrowserNewWindow: mocks.notifyAgentBrowserNewWindow, isAgentOwnedBrowserPage: mocks.isAgentOwnedPage }));
 
 vi.mock("electron", () => ({
   app: { on: mocks.appOn },
+  systemPreferences: { askForMediaAccess: mocks.askForMediaAccess },
   shell: { openExternal: mocks.openExternal },
   dialog: { showMessageBoxSync: mocks.showMessageBoxSync },
   session: { defaultSession: mocks.defaultSession, fromPartition: mocks.fromPartition },
@@ -840,7 +842,7 @@ describe("defaultSession permission origin boundary", () => {
     ) => boolean;
     const top = fakeContents("webview", `${business}/home`);
     const answer = vi.fn();
-    request(top, "media", answer, { requestingUrl: `${business}/camera` });
+    request(top, "notifications", answer, { requestingUrl: `${business}/camera` });
     expect(answer).toHaveBeenLastCalledWith(true);
     request(top, "media", answer, { requestingUrl: `${external}/iframe` });
     expect(answer).toHaveBeenLastCalledWith(false);
@@ -855,6 +857,42 @@ describe("defaultSession permission origin boundary", () => {
     expect(check(null, "media", business, { isMainFrame: true })).toBe(false);
     settings.set("step1_config", { serverHost: "https://new-business.example" });
     expect(check(top, "media", business, { isMainFrame: true })).toBe(false);
+  });
+});
+
+describe("macOS business media authorization", () => {
+  beforeEach(() => { vi.stubGlobal("process", Object.defineProperty(Object.create(process), "platform", { value: "darwin" })); mocks.askForMediaAccess.mockReset().mockResolvedValue(true); });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("requests only the selected devices and rejects a denied OS permission", async () => {
+    await setup();
+    const request = mocks.defaultSession.setPermissionRequestHandler.mock.lastCall![0];
+    const top = fakeContents("webview", `${business}/home`);
+    const answer = vi.fn();
+    request(top, "media", answer, { requestingUrl: `${business}/home`, mediaTypes: ["audio"] });
+    await vi.waitFor(() => expect(answer).toHaveBeenCalledWith(true));
+    expect(mocks.askForMediaAccess).toHaveBeenCalledTimes(1);
+    expect(mocks.askForMediaAccess).toHaveBeenCalledWith("microphone");
+    mocks.askForMediaAccess.mockResolvedValueOnce(false);
+    request(top, "media", answer, { requestingUrl: `${business}/home`, mediaTypes: ["video"] });
+    await vi.waitFor(() => expect(answer).toHaveBeenLastCalledWith(false));
+    expect(mocks.askForMediaAccess).toHaveBeenLastCalledWith("camera");
+    request(top, "media", answer, { requestingUrl: `${external}/frame`, mediaTypes: ["audio"] });
+    expect(mocks.askForMediaAccess).toHaveBeenCalledTimes(2);
+    expect(answer).toHaveBeenLastCalledWith(false);
+  });
+
+  it("denies a request if the document navigates while the system dialog is open", async () => {
+    await setup();
+    let resolve!: (allowed: boolean) => void;
+    mocks.askForMediaAccess.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    const request = mocks.defaultSession.setPermissionRequestHandler.mock.lastCall![0];
+    const top = fakeContents("webview", `${business}/home`);
+    const answer = vi.fn();
+    request(top, "media", answer, { requestingUrl: `${business}/home`, mediaTypes: ["video"] });
+    top.getURL.mockReturnValue(`${external}/home`);
+    resolve(true);
+    await vi.waitFor(() => expect(answer).toHaveBeenCalledWith(false));
   });
 });
 
