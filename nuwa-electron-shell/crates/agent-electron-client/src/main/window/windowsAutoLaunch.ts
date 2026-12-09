@@ -13,6 +13,8 @@ export interface StartupEntry {
   kind: "run" | "shortcut";
   name: string;
   target: string;
+  /** Physical target for a local path that may pass through a junction. */
+  resolvedTarget?: string;
   appId?: string;
   hive?: "CurrentUser" | "LocalMachine";
   view?: "Registry32" | "Registry64";
@@ -63,8 +65,24 @@ export function isOwnedStartupEntry(
   const name = entry.name.replace(/\.lnk$/i, "").toLowerCase().replace(/\s+/g, "");
   return (
     ["nuwax", "女娲nuwax", "nuwaclaw", "女娲nuwaclaw"].includes(name) &&
-    knownExecutables.some((exe) => localExe(exe) === target)
+    knownExecutables.some((exe) => {
+      const known = localExe(exe);
+      return (
+        !!known &&
+        (known === target || known === localExe(entry.resolvedTarget || ""))
+      );
+    })
   );
+}
+
+async function resolveLocalTarget(target: string): Promise<string | undefined> {
+  if (!localExe(target)) return undefined;
+  try {
+    const resolved = await fs.realpath(target);
+    return localExe(resolved) ? resolved : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function removeOwnedWindowsStartup(
@@ -170,6 +188,11 @@ export function createWindowsStartupStore(
           target: startupCommandTarget(entry.command || ""),
         }),
       );
+      await Promise.all(
+        entries.map(async (entry) => {
+          entry.resolvedTarget = await resolveLocalTarget(entry.target);
+        }),
+      );
       for (const folder of startupFolders) {
         let names: string[];
         try {
@@ -215,6 +238,7 @@ export function createWindowsStartupStore(
               kind: "shortcut",
               name,
               target: link.target,
+              resolvedTarget: await resolveLocalTarget(link.target),
               appId: link.appUserModelId,
               command: file,
             });
@@ -237,6 +261,13 @@ export function createWindowsStartupStore(
       return entries;
     },
     async remove(entry) {
+      if (
+        entry.resolvedTarget &&
+        localExe((await resolveLocalTarget(entry.target)) || "") !==
+          localExe(entry.resolvedTarget)
+      ) {
+        throw new Error("Startup target changed during removal");
+      }
       if (entry.kind === "shortcut") {
         const file = entry.command!;
         const link = shell.readShortcutLink(file);
@@ -283,6 +314,8 @@ export async function cleanupWindowsAutoLaunch(): Promise<void> {
       ]),
     ),
   ];
+  const resolvedKnown = (await Promise.all(known.map(resolveLocalTarget)))
+    .filter((value): value is string => !!value);
   const folders = [
     path.win32.join(
       app.getPath("appData"),
@@ -304,5 +337,8 @@ export async function cleanupWindowsAutoLaunch(): Promise<void> {
         "Startup",
       ),
     );
-  await removeOwnedWindowsStartup(createWindowsStartupStore(folders), known);
+  await removeOwnedWindowsStartup(createWindowsStartupStore(folders), [
+    ...known,
+    ...resolvedKnown,
+  ]);
 }
