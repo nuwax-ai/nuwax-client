@@ -39,7 +39,7 @@ const labelKey = (key: string) =>
 const pane = (key: PermissionKey) => labelKey(key.replace("helper_", ""));
 const helperKey = (key: PermissionKey) => key.startsWith("helper_");
 const required = (key: PermissionKey) =>
-  key === "screen_recording" || helperKey(key)
+  key === "screen_recording" || key === "microphone" || key === "camera" || helperKey(key)
     ? "required"
     : key === "file_access"
     ? "recommended"
@@ -239,7 +239,7 @@ export default function PermissionsPage({
                         {text("screenConfirmation")}
                       </p>
                     )}
-                    {(item.key === "screen_recording" ||
+                    {(item.key === "screen_recording" || item.key === "microphone" || item.key === "camera" ||
                       item.key === "file_access") &&
                       item.status !== "granted" && (
                         <div className={styles.notice}>

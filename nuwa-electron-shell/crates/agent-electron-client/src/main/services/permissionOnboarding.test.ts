@@ -5,6 +5,7 @@ const mock = vi.hoisted(() => ({
   fda: vi.fn(),
   dismissed: vi.fn(),
   screen: vi.fn(),
+  askMedia: vi.fn(),
   ax: vi.fn(),
   notification: vi.fn(),
   sources: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("electron", () => ({
   desktopCapturer: { getSources: mock.sources },
   systemPreferences: {
     getMediaAccessStatus: mock.screen,
+    askForMediaAccess: mock.askMedia,
     isTrustedAccessibilityClient: mock.ax,
   },
 }));
@@ -88,6 +90,8 @@ describe("permission onboarding snapshot", () => {
         { key: "screen_recording", status: "denied" },
         { key: "file_access", status: "denied" },
         { key: "notifications", status: "unknown" },
+        { key: "microphone", status: "denied" },
+        { key: "camera", status: "denied" },
       ],
     });
     expect(mock.ax).not.toHaveBeenCalled();
@@ -127,7 +131,7 @@ describe("permission onboarding snapshot", () => {
     });
     expect(
       (await service.getPermissionSnapshot()).items.map((i) => i.status),
-    ).toEqual(["unknown", "denied", "unknown"]);
+    ).toEqual(["unknown", "denied", "unknown", "unknown", "unknown"]);
   });
   it("coalesces concurrent checks", async () => {
     let resolve!: (status: string) => void;
@@ -187,7 +191,7 @@ describe("permission onboarding snapshot", () => {
     };
     const unregister = service.registerHelperPermissionAdapter(adapter);
     const snapshot = await service.getPermissionSnapshot();
-    expect(snapshot.items.slice(3).map((i) => i.status)).toEqual([
+    expect(snapshot.items.slice(5).map((i) => i.status)).toEqual([
       "granted",
       "denied",
     ]);
@@ -213,6 +217,18 @@ describe("permission onboarding snapshot", () => {
     expect(await service.openGuidedPermissionSettings("__proto__" as any)).toBe(
       false,
     );
+  });
+  it("reads both media permissions without prompting and requests only on an explicit action", async () => {
+    mock.screen.mockImplementation((key: string) => key === "microphone" ? "not-determined" : "denied");
+    mock.askMedia.mockResolvedValue(true);
+    const snapshot = await service.getPermissionSnapshot();
+    expect(snapshot.items.filter((item) => item.key === "microphone" || item.key === "camera").map((item) => item.status)).toEqual(["denied", "denied"]);
+    expect(mock.askMedia).not.toHaveBeenCalled();
+    expect(await service.openGuidedPermissionSettings("microphone")).toBe(true);
+    expect(mock.askMedia).toHaveBeenCalledWith("microphone");
+    expect(mock.settings).not.toHaveBeenCalled();
+    expect(await service.openGuidedPermissionSettings("camera")).toBe(true);
+    expect(mock.settings).toHaveBeenCalledWith("camera");
   });
   it("distinguishes an installed but disabled helper and keeps its actions inactive", async () => {
     const request = vi.fn();

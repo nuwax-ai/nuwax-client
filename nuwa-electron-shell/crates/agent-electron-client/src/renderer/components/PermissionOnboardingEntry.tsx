@@ -41,7 +41,9 @@ export default function PermissionOnboardingEntry({
           !alive ||
           !snapshot ||
           !supportsPermissionGuide(snapshot.platform) ||
-          snapshot.seen ||
+          (snapshot.seen && !(snapshot.platform === "darwin" && snapshot.items.some(
+            (item) => (item.key === "microphone" || item.key === "camera") && item.probe === "denied",
+          ))) ||
           opened.current
         )
           return;

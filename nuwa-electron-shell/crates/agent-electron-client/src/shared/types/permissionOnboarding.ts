@@ -2,6 +2,8 @@ export const PERMISSION_KEYS = [
   "screen_recording",
   "file_access",
   "notifications",
+  "microphone",
+  "camera",
   "helper_accessibility",
   "helper_screen_recording",
 ] as const;
