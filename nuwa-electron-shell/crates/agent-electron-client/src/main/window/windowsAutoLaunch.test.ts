@@ -143,6 +143,24 @@ describe("Windows product startup ownership", () => {
       unlink.mockRestore();
     }
   });
+  it("removes a legacy-named startup entry through a junction to the current executable", async () => {
+    const alias = "D:\\alias\\Nuwax.exe";
+    let entries = [item({ name: "Nuwax", target: alias, resolvedTarget: current })];
+    const remove = vi.fn(async () => { entries = []; });
+    await removeOwnedWindowsStartup({ list: async () => entries, remove }, [current]);
+    expect(remove).toHaveBeenCalledOnce();
+    expect(isOwnedStartupEntry(item({ name: "Nuwax", target: alias }), [current])).toBe(false);
+    expect(isOwnedStartupEntry(item({ name: "Other", target: alias, resolvedTarget: current }), [current])).toBe(false);
+  });
+
+  it("does not remove a startup entry whose junction target changed after enumeration", async () => {
+    vi.spyOn(fs, "realpath").mockResolvedValue("D:\\Other\\Nuwax.exe" as never);
+    const run = vi.fn();
+    await expect(createWindowsStartupStore([], run).remove(item({
+      name: "Nuwax", target: "D:\\alias\\Nuwax.exe", resolvedTarget: current,
+    }))).rejects.toThrow("target changed");
+    expect(run).not.toHaveBeenCalled();
+  });
   it("removes historical product entries across scopes and shortcuts while preserving other apps and dev profiles", async () => {
     const owned = [
       item(),
