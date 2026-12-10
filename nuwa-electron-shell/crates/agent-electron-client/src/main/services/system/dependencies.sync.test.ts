@@ -19,7 +19,8 @@ let dataDir = "";
 vi.mock("child_process", () => ({
   spawn: vi.fn(() => {
     const proc = new EventEmitter() as unknown as ChildProcess;
-    proc.pid = 23456;
+    // pid 在 ChildProcess 类型上是只读属性，假子进程用 Object.assign 写入
+    Object.assign(proc, { pid: 23456 });
     proc.stderr = new EventEmitter() as unknown as NonNullable<
       ChildProcess["stderr"]
     >;

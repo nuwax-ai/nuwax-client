@@ -82,7 +82,8 @@ const realCopyDirReplacing = mockCopyDirReplacing.getMockImplementation() as
 /** npm 回落用例：假子进程在下一次事件循环以退出码 1 触发 close */
 function fakeFailingNpmChild(): ChildProcess {
   const proc = new EventEmitter() as unknown as ChildProcess;
-  proc.pid = 12345;
+  // pid 在 ChildProcess 类型上是只读属性，假子进程用 Object.assign 写入
+  Object.assign(proc, { pid: 12345 });
   proc.stderr = new EventEmitter() as unknown as NonNullable<
     ChildProcess["stderr"]
   >;
