@@ -60,6 +60,8 @@ type WindowEntry = {
   /** First reveal already happened; later windows open collapsed. */
   chromeHinted: boolean;
   chromeWatch: ReturnType<typeof setInterval> | null;
+  /** Collapses one physical Cmd/Ctrl+W press reported by both the page and the menu. */
+  lastTabCloseAt: number;
   /** Host-generated opaque id; never a WebContents/BrowserWindow id. */
   agentWindowId: string | null;
   closing: boolean;
@@ -721,6 +723,20 @@ export function createBrowserWindows(ctx: FeatureContext) {
     }
     tab.contents.close({ waitForBeforeUnload: true });
   };
+  /**
+   * One key press must close one tab. The page shortcut and the macOS native menu
+   * accelerator can both report the same press, so collapse them per window.
+   */
+  const requestTabClose = (group: WindowEntry, entry: Entry): boolean => {
+    if (entry.contents.isDestroyed()) return false;
+    const now = Date.now();
+    if (now - group.lastTabCloseAt < 60) return false;
+    group.lastTabCloseAt = now;
+    void execute(entry, { type: "tab-close", id: entry.contents.id }).catch(() =>
+      ctx.log.warn("[Browser] Tab close failed"),
+    );
+    return true;
+  };
   const createWindow = (
     options: BrowserPageOptions,
     toolbarUrl: string,
@@ -760,6 +776,7 @@ export function createBrowserWindows(ctx: FeatureContext) {
       chromeExpanded: true,
       chromeHinted: false,
       chromeWatch: null,
+      lastTabCloseAt: 0,
       closing: false,
       disposed: false,
       toast: createBrowserToast(win, () => ctx.log.warn("[Browser] Toast failed to show")),
@@ -991,8 +1008,10 @@ export function createBrowserWindows(ctx: FeatureContext) {
       let type: BrowserCommand["type"] | undefined;
       const key = input.key.toLowerCase();
       if ((input.control || input.meta) && !input.alt && key === "w") {
+        // 按住不放会连续触发：一次按键只关一个页签，自动重复必须被吞掉而不是漏给菜单。
         event.preventDefault();
-        void execute(entry, { type: "tab-close", id: entry.contents.id }).catch(() => {});
+        if (input.isAutoRepeat) return;
+        requestTabClose(group, entry);
         return;
       }
       if (input.control && !input.alt && key === "tab") {
@@ -1103,6 +1122,19 @@ export function createBrowserWindows(ctx: FeatureContext) {
 
   const closeAll = () => {
     for (const group of [...windows.values()]) group.window.destroy();
+  };
+  /**
+   * Native menu Cmd+W entry point. A browser window closes one tab per press and
+   * only goes away with its last tab; other windows keep their normal close.
+   */
+  const closeActiveTabIn = (win: BrowserWindow): boolean => {
+    for (const group of windows.values()) {
+      if (group.window !== win || group.disposed || !group.active) continue;
+      // 即使是同一按键的重复上报也必须报告“已处理”，否则宿主会把整窗关掉。
+      requestTabClose(group, group.active);
+      return true;
+    }
+    return false;
   };
   const agentPage = (contents: WebContents): BrowserAgentPage | null => {
     const entry = pageEntries.get(contents.id);
@@ -1391,6 +1423,7 @@ export function createBrowserWindows(ctx: FeatureContext) {
   return {
     open,
     closeAll,
+    closeActiveTabIn,
     refresh,
     configureAgent(hooks: BrowserAgentHooks) {
       Object.assign(agentHooks, hooks);

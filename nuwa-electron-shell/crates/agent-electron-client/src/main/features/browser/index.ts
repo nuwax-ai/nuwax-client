@@ -1,5 +1,5 @@
 import { powerMonitor } from "electron";
-import type { WebContents } from "electron";
+import type { BrowserWindow, WebContents } from "electron";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { rmSync, writeFileSync } from "node:fs";
@@ -54,6 +54,19 @@ export function createDesktopBrowserPage(
   options: BrowserPageOptions
 ): BrowserPage | null {
   return isDesktopBrowserAvailable() ? active!.windows.open(options) : null;
+}
+
+/**
+ * Host-level Cmd+W (macOS native menu) closes the focused window's active tab.
+ * Returns false when the window is not a browser window, so the host can keep
+ * the platform's normal window close behavior.
+ */
+export function closeBrowserTabForWindow(window: BrowserWindow): boolean {
+  try {
+    return active?.windows.closeActiveTabIn?.(window) === true;
+  } catch {
+    return false;
+  }
 }
 
 /**

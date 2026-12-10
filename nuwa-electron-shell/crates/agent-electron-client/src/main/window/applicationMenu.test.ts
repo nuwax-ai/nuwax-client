@@ -20,7 +20,7 @@ function makeActions(): ApplicationMenuActions {
     about: vi.fn(), checkUpdate: vi.fn(), settings: vi.fn(),
     newTask: vi.fn(), search: vi.fn(), modifyWorkspace: vi.fn(),
     openWorkspace: vi.fn(), edit: vi.fn(), reload: vi.fn(),
-    back: vi.fn(), forward: vi.fn(), openLogs: vi.fn(),
+    back: vi.fn(), forward: vi.fn(), close: vi.fn(), openLogs: vi.fn(),
   };
 }
 
@@ -131,7 +131,10 @@ describe("macOS 原生菜单语言与动作", () => {
     expect(view.filter((item) => item.role).map((item) => item.role))
       .toEqual(["togglefullscreen", "toggleDevTools"]);
     expect(window.filter((item) => item.role).map((item) => item.role))
-      .toEqual(["minimize", "zoom", "close", "front"]);
+      .toEqual(["minimize", "zoom", "front"]);
+    // Cmd+W 不能再用原生 close role：浏览器窗口要按页签关闭。
+    expect(window[5]).toMatchObject({ label: "关闭窗口", accelerator: "CmdOrCtrl+W" });
+    expect(window[5].role).toBeUndefined();
     expect(edit.filter((item) => item.type !== "separator").map((item) => item.accelerator))
       .toEqual(["CmdOrCtrl+Z", "Shift+CmdOrCtrl+Z", "CmdOrCtrl+X", "CmdOrCtrl+C", "CmdOrCtrl+V", "CmdOrCtrl+A"]);
     expect(edit.some((item) => item.role)).toBe(false);
@@ -140,7 +143,7 @@ describe("macOS 原生菜单语言与动作", () => {
       .toEqual(["undo", "redo", "cut", "copy", "paste", "selectAll"]);
     expect([appMenu[3], file[0], file[1], view[0], window[0], window[1]].map((item) => item.accelerator))
       .toEqual(["CmdOrCtrl+,", "CmdOrCtrl+N", "CmdOrCtrl+K", "CmdOrCtrl+R", "CmdOrCtrl+[", "CmdOrCtrl+]"]);
-    [appMenu[0], appMenu[1], appMenu[3], file[0], file[1], file[3], file[4], view[0], window[0], window[1], children(template[5])[0]].forEach(click);
+    [appMenu[0], appMenu[1], appMenu[3], file[0], file[1], file[3], file[4], view[0], window[0], window[1], window[5], children(template[5])[0]].forEach(click);
     Object.entries(actions).filter(([name]) => name !== "edit")
       .forEach(([, action]) => expect(action).toHaveBeenCalledOnce());
   });

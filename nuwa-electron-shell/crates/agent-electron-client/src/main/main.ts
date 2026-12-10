@@ -2,7 +2,7 @@ import { getAppDisplayName, onAppDisplayNameChanged, setAppDisplayLanguage } fro
 import { stopManagedProcesses } from "./bootstrap/stopManagedProcesses";
 import { commercialLifecycle } from "./services/auth/lifecycle";
 import { disposeIMReceiver } from "./services/imReceiverRuntime";
-import { prepareDesktopFeaturesBeforeReady, runDesktopActivity, disposeDesktopFeatures, settleDesktopFeaturesForQuit, isDesktopFeatureRegistered } from "./features";
+import { prepareDesktopFeaturesBeforeReady, runDesktopActivity, disposeDesktopFeatures, settleDesktopFeaturesForQuit, isDesktopFeatureRegistered, closeBrowserTabForWindow } from "./features";
 import { HOST_CAPTURE_MENU_IPC, type CaptureMenuAction } from "@shared/features/capture/contract";
 import {
   app,
@@ -614,6 +614,17 @@ function createMenu() {
         } catch {
           wc.goForward();
         }
+      },
+      // 内置浏览器窗口一次只关当前页签，最后一个页签关闭时由特性自身销毁窗口。
+      close: () => {
+        const win = BrowserWindow.getFocusedWindow();
+        if (!win || win.isDestroyed()) {
+          // DevTools 等非 BrowserWindow 的焦点窗口仍交给系统原生关闭。
+          Menu.sendActionToFirstResponder("performClose:");
+          return;
+        }
+        if (closeBrowserTabForWindow(win)) return;
+        win.close();
       },
       openLogs: () => {
         void openLogDirectory();
