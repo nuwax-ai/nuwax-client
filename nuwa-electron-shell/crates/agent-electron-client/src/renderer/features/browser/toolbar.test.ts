@@ -148,6 +148,22 @@ describe("browser toolbar find state", () => {
   });
 });
 
+describe("browser toolbar favicon", () => {
+  it("uses the active tab icon and falls back to the globe glyph", async () => {
+    const f = await setup();
+    const icon = "data:image/png;base64,iVBORw0K";
+    f.update({ tabs: [{ id: 12, title: "Document", loading: false, icon }] });
+    expect(f.elements.get("pageFavicon")!.hidden).toBe(false);
+    expect(f.elements.get("pageIcon")!.hidden).toBe(true);
+    expect(
+      (f.elements.get("pageFavicon") as unknown as { src: string }).src,
+    ).toBe(icon);
+    f.update({ tabs: [{ id: 12, title: "Document", loading: false }] });
+    expect(f.elements.get("pageFavicon")!.hidden).toBe(true);
+    expect(f.elements.get("pageIcon")!.hidden).toBe(false);
+  });
+});
+
 describe("browser toolbar actions and feedback", () => {
   it("keeps the Agent badge on a dedicated window after control ends", async () => {
     const f = await setup();
