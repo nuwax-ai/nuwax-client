@@ -431,6 +431,9 @@ export const I18N_KEYS = {
     system: "Claw.Browser.system",
     settingsLoadFailed: "Claw.Browser.settingsLoadFailed",
     settingsSaveFailed: "Claw.Browser.settingsSaveFailed",
+    passkeyTitle: "Claw.Browser.passkeyTitle",
+    passkeyMessage: "Claw.Browser.passkeyMessage",
+    passkeyCancel: "Claw.Browser.passkeyCancel",
   },
   DistCheck: {
     LINK: "Claw.About.distCheck.link",
@@ -484,8 +487,6 @@ export const I18N_KEYS = {
     LATER: "Claw.PermissionGuide.later",
     DONE: "Claw.PermissionGuide.done",
     PROGRESS: "Claw.PermissionGuide.progress",
-    START: "Claw.PermissionGuide.start",
-    OVERVIEW: "Claw.PermissionGuide.overview",
     PREVIOUS: "Claw.PermissionGuide.previous",
     NEXT: "Claw.PermissionGuide.next",
     OPENSETTINGS: "Claw.PermissionGuide.openSettings",

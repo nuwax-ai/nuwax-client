@@ -30,6 +30,8 @@ export interface BrowserTab {
   id: number;
   title: string;
   loading: boolean;
+  /** Page-declared favicon as a small data URL; the toolbar renders a fallback when absent. */
+  icon?: string | null;
 }
 /** Host-owned agent binding state; the toolbar only needs to know it exists. */
 export interface BrowserAgentState {

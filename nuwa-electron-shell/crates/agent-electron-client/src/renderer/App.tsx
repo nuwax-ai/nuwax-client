@@ -83,6 +83,7 @@ import LogViewer from "./components/pages/LogViewer";
 import PermissionOnboardingEntry from "./components/PermissionOnboardingEntry";
 import { supportsPermissionGuide, type PermissionGuideTarget } from "@shared/types/permissionOnboarding";
 import PermissionsPage from "./components/pages/PermissionsPage";
+import { GUIDE_MAX_HEIGHT } from "./services/permissionGuideModel";
 import SessionsPage from "./components/pages/SessionsPage";
 import { type BrowserTarget } from "./components/pages/BrowserHomePage";
 import NuwaxHostWebview, {
@@ -1993,7 +1994,8 @@ function App() {
             {activeTab === "settings" && <SettingsPage appDisplayName={appDisplayName} onOpenAuthorization={permissionGuideAvailable ? () => openPermissionOnboarding("overview") : undefined} />}
             {activeTab === "capture" && <div ref={setCapturePanelTarget} />}
             {activeTab === "dependencies" && <DependenciesPage />}
-            {activeTab === "permissions" && permissionGuideAvailable && <PermissionsPage target={permissionTarget} onClose={() => { setSettingsModalOpen(false); void window.electronAPI?.permissionOnboarding?.hideDragChip?.().catch(() => undefined); }} />}
+            {/* 常驻管理入口：页内不重复放关闭与「稍后设置」，沿用标题栏关闭。 */}
+            {activeTab === "permissions" && permissionGuideAvailable && <PermissionsPage target={permissionTarget} />}
             {activeTab === "logs" && <LogViewer />}
             {activeTab === "about" && <AboutPage webMeta={webMeta} appDisplayName={appDisplayName} />}
           </div>
@@ -2252,7 +2254,8 @@ function App() {
                   无顶栏标题（样式对齐参考设计）：页标题移到右栏顶部行、关闭钮随行右上角；
                   左栏为自绘导航（caption + 图标项，「关于」经分隔线钉底）。 */}
               {clientSettingsModal}
-              {/* 授权引导悬浮浮层：首次总览与权限受阻跳转的承接面（设置 → 授权 tab 为常驻管理入口） */}
+              {/* 授权引导悬浮浮层：首次总览与权限受阻跳转的承接面（设置 → 授权 tab 为常驻管理入口）。
+                  遮罩同设置弹窗（玻璃模糊）；清单与指引在页内各自滚动，底栏操作始终可见。 */}
               {APP_NAME_IDENTIFIER === "nuwax" && permissionGuideAvailable && (
                 <Modal
                   open={permissionPanelOpen}
@@ -2260,7 +2263,7 @@ function App() {
                   afterClose={() => setPermissionTarget("overview")}
                   footer={null}
                   centered
-                  width={720}
+                  width={800}
                   closable={false}
                   styles={{
                     content: {
@@ -2269,7 +2272,12 @@ function App() {
                       overflow: "hidden",
                       background: "var(--color-bg-layout)",
                     },
-                    body: { maxHeight: "76vh", overflowY: "auto" },
+                    body: { maxHeight: GUIDE_MAX_HEIGHT, overflow: "hidden" },
+                    mask: {
+                      background: "rgba(0, 0, 0, 0.3)",
+                      backdropFilter: "blur(10px)",
+                      WebkitBackdropFilter: "blur(10px)",
+                    },
                   }}
                 >
                   {permissionPanelOpen && <PermissionsPage target={permissionTarget} onClose={closePermissionPanel} />}

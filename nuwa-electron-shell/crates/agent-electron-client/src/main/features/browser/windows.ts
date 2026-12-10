@@ -23,6 +23,7 @@ import {
 import type { FeatureContext } from "../_kit/types";
 import { PageView } from "./vendor/pageView";
 import { confirmBrowserCertificates } from "./certificates";
+import { pickFaviconSource, readFavicon } from "./favicon";
 import { createBrowserToast } from "./toast";
 
 export interface BrowserPageOptions {
@@ -73,6 +74,8 @@ type Entry = {
   page: PageView;
   state: BrowserState;
   hasDocument: boolean;
+  /** Resolved favicon data URL, never the page's raw URL. */
+  favicon: string | null;
   findRequest: number;
   query: string;
   suppressed: boolean;
@@ -275,6 +278,7 @@ export function createBrowserWindows(ctx: FeatureContext) {
         id: tab.contents.id,
         title: tab.state.title || tab.state.domain || tab.state.labels.loading,
         loading: tab.state.loading,
+        icon: tab.favicon,
       })),
     };
   };
@@ -863,6 +867,7 @@ export function createBrowserWindows(ctx: FeatureContext) {
       group,
       page,
       hasDocument: !!webUrl(wc.getURL()),
+      favicon: null,
       query: "",
       findRequest: -1,
       suppressed: false,
@@ -907,6 +912,19 @@ export function createBrowserWindows(ctx: FeatureContext) {
     page.view.setVisible(false);
     group.tabs.push(entry);
     pageEntries.set(wc.id, entry);
+    // The page owns the icon URL; resolve it once per source with the page's
+    // session and hand the toolbar only the resulting data URL.
+    let faviconSource: string | null = null;
+    wc.on("page-favicon-updated", (_event, icons) => {
+      const source = pickFaviconSource(icons);
+      if (!source || source === faviconSource) return;
+      faviconSource = source;
+      void readFavicon(wc.session, source).then((icon) => {
+        if (!icon || wc.isDestroyed()) return;
+        entry.favicon = icon;
+        push(entry);
+      });
+    });
     wc.on("did-start-navigation", (_event, url, inPlace, mainFrame) => {
       if (!mainFrame) return;
       if (webUrl(url)) entry.state.url = url;

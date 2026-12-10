@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'none'; connect-src 'self'"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'"
     />
     <title>Nuwax</title>
   </head>
@@ -25,6 +25,7 @@
       <div id="tabs" role="tablist">
       <div id="pageIdentity" role="presentation">
         <button id="location" role="tab" aria-selected="true" aria-controls="address" aria-expanded="false">
+          <img id="pageFavicon" alt="" hidden />
           <svg id="pageIcon" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="9" />
             <path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18" />
