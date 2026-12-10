@@ -554,6 +554,13 @@ export const I18N_KEYS = {
     MESSAGE_SOUND: "Claw.IM.messageSound",
     MESSAGE_SOUND_DESC: "Claw.IM.messageSoundDesc",
   },
+  ConversationDisplay: {
+    TITLE: "Claw.Settings.conversation.title",
+    DESC: "Claw.Settings.conversation.desc",
+    FOLDED: "Claw.Settings.conversation.folded",
+    STANDARD: "Claw.Settings.conversation.standard",
+    DETAILED: "Claw.Settings.conversation.detailed",
+  },
   Update: {
     AUTO_DOWNLOAD: "Claw.Settings.system.autoDownloadUpdate",
     AUTO_DOWNLOAD_DESC: "Claw.Settings.system.autoDownloadUpdateDesc",

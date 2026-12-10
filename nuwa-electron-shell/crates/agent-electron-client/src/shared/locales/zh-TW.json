@@ -1563,5 +1563,10 @@
   "Claw.Android.errors.cancelled": "操作已取消，請重新偵測或開啟。",
   "Claw.Android.errors.noDevices": "未偵測到裝置。請連接手機、開啟 USB 偵錯並確認偵錯授權。",
   "Claw.Android.errors.invalidScreenshot": "無法讀取手機截圖，已停止操作。請檢查手機後重新開啟。",
-  "Claw.Android.errors.operationFailed": "操作失敗，請重試。"
+  "Claw.Android.errors.operationFailed": "操作失敗，請重試。",
+  "Claw.Settings.conversation.title": "會話顯示",
+  "Claw.Settings.conversation.desc": "選擇對話中過程資訊的展示詳略。摺疊只保留回答，點開才看過程。",
+  "Claw.Settings.conversation.folded": "摺疊",
+  "Claw.Settings.conversation.standard": "標準",
+  "Claw.Settings.conversation.detailed": "詳盡"
 }

@@ -92,6 +92,7 @@ function createGuest() {
       listeners.get(name)?.delete(listener),
     ),
     reload: vi.fn(),
+    executeJavaScript: vi.fn(async () => {}),
     getURL: () => "https://test.example/home",
     canGoBack: () => false,
     canGoForward: () => false,
@@ -168,6 +169,43 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe("guest recovery lifecycle", () => {
+  it("injects conversation display level on dom-ready and re-injects on setting change", async () => {
+    settings.mockImplementation(async (key: string) => {
+      if (key === "step1_config") return { serverHost: "https://test.example" };
+      if (key === "nuwax.conversation.display") return "detailed";
+      return null;
+    });
+    await paint();
+    guest.emit("dom-ready");
+    await paint();
+
+    expect(guest.executeJavaScript).toHaveBeenCalledTimes(1);
+    const script = guest.executeJavaScript.mock.calls[0][0] as string;
+    expect(script).toContain('"preset":"detailed"');
+    expect(script).toContain('"disclosure":"standard"');
+    expect(script).toContain("nuwax-host-config-changed");
+
+    // 设置页改档位只重注入，不重建 guest
+    const live = guest;
+    const listener = (
+      (window as any).addEventListener as ReturnType<typeof vi.fn>
+    ).mock.calls.find(
+      ([name]) => name === "nuwax:conversation-display-changed",
+    )?.[1] as (() => void) | undefined;
+    expect(typeof listener).toBe("function");
+    settings.mockImplementation(async (key: string) => {
+      if (key === "step1_config") return { serverHost: "https://test.example" };
+      if (key === "nuwax.conversation.display") return "folded";
+      return null;
+    });
+    listener?.();
+    await paint();
+    expect(guest).toBe(live);
+    expect(guest.executeJavaScript).toHaveBeenCalledTimes(2);
+    expect(guest.executeJavaScript.mock.calls[1][0]).toContain(
+      '"disclosure":"collapsed"',
+    );
+  });
   it("leaves routine refresh loading to the guest without a second shell card", async () => {
     await paint();
     expect(find(tree, PageLoadRecovery).props.mode).toBe("loading");

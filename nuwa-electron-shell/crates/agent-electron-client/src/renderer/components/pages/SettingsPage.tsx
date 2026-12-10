@@ -36,6 +36,7 @@ import { isValidServiceHostInput } from "@shared/utils/serviceHostInput";
 import { ComputerUseSettings } from "../../features/computer-use";
 import { LocalFilesSettings } from "../../features/local-files";
 import { MessageSoundSettings } from "../settings/MessageSoundSettings";
+import { ConversationDisplaySettings } from "../settings/ConversationDisplaySettings";
 import { AutoDownloadUpdateSettings } from "../settings/AutoDownloadUpdateSettings";
 import { BrowserSettings } from '../../features/browser';
 import { AndroidSettings } from '../../features/android';
@@ -514,6 +515,7 @@ export default function SettingsPage({
           {t("Claw.Settings.system.title")}
         </div>
         <div className={styles.groupCard}>
+          <ConversationDisplaySettings t={t} Row={SettingsRow} />
           <MessageSoundSettings t={t} Row={SettingsRow} />
           {APP_NAME_IDENTIFIER === 'nuwax' && <BrowserSettings t={t} Row={SettingsRow} bridge={window.electronAPI?.browser} settings={window.electronAPI?.settings} />}
           <SettingsRow

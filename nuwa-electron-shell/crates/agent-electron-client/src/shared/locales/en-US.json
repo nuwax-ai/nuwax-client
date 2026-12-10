@@ -1563,5 +1563,10 @@
   "Claw.Android.errors.cancelled": "Cancelled. Detect or enable the phone again.",
   "Claw.Android.errors.noDevices": "No devices found. Connect your phone, enable USB debugging, and authorize this computer.",
   "Claw.Android.errors.invalidScreenshot": "Unable to read the screenshot. Control stopped. Check your phone and enable again.",
-  "Claw.Android.errors.operationFailed": "The operation failed. Please retry."
+  "Claw.Android.errors.operationFailed": "The operation failed. Please retry.",
+  "Claw.Settings.conversation.title": "Conversation display",
+  "Claw.Settings.conversation.desc": "Choose how much process detail is shown in conversations. Folded keeps answers only; open the trace to see the process.",
+  "Claw.Settings.conversation.folded": "Folded",
+  "Claw.Settings.conversation.standard": "Standard",
+  "Claw.Settings.conversation.detailed": "Detailed"
 }

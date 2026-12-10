@@ -21,6 +21,11 @@ import React, {
   forwardRef,
 } from "react";
 import { APP_NAME_IDENTIFIER, DEFAULT_SERVER_HOST } from "@shared/constants";
+import {
+  CONVERSATION_DISPLAY_EVENT,
+  CONVERSATION_DISPLAY_SETTING,
+  toHostConversationConfig,
+} from "@shared/types/conversationDisplay";
 import { normalizeServerHost } from "../../services/core/auth";
 import { buildHomeUrl } from "../../services/utils/sessionUrl";
 import { logger } from "../../services/utils/logService";
@@ -34,6 +39,29 @@ import {
   mainDocumentFailure,
   type GuestLoadFailure,
 } from "../../services/webviewLoadFailure";
+
+/**
+ * 把客户端「会话显示」档位注入 PC Web 的宿主配置。
+ * PC Web 在 dom-ready 之后才读取 window.__NUWAX_HOST_CONFIG__，注入后再广播变更事件，
+ * 已挂载的会话即时重渲染；注入失败保持站点默认档位，不阻塞主文档加载。
+ */
+const injectConversationDisplay = (guest: any): void => {
+  if (!guest?.executeJavaScript) return;
+  void (async () => {
+    try {
+      const level = await window.electronAPI?.settings?.get(
+        CONVERSATION_DISPLAY_SETTING,
+      );
+      const config = toHostConversationConfig(level);
+      const script = `(function(){var h=(window.__NUWAX_HOST_CONFIG__=window.__NUWAX_HOST_CONFIG__||{});h.conversation=${JSON.stringify(
+        config,
+      )};window.dispatchEvent(new Event("nuwax-host-config-changed"));})();`;
+      await guest.executeJavaScript(script);
+    } catch {
+      // 页面已销毁或注入被拒：保持默认档位
+    }
+  })();
+};
 
 export const GUEST_SLOW_HINT_MS = 15_000;
 export interface NuwaxHostWebviewHandle {
@@ -216,6 +244,13 @@ const NuwaxHostWebview = forwardRef<
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // 设置页改档位后即时重注入，不刷新 webview
+  useEffect(() => {
+    const apply = () => injectConversationDisplay(webviewRef.current);
+    window.addEventListener(CONVERSATION_DISPLAY_EVENT, apply);
+    return () => window.removeEventListener(CONVERSATION_DISPLAY_EVENT, apply);
+  }, []);
+
   useEffect(() => {
     const changed = () => {
       reloadLocked.current = false;
@@ -353,6 +388,7 @@ const NuwaxHostWebview = forwardRef<
       setReloading(false);
       setHasLoaded(true);
       if (loadAttempt.current) loadAttempt.current.phase = "wait-for-load-stop";
+      injectConversationDisplay(guest);
       sync();
     };
     const stopped = () => {

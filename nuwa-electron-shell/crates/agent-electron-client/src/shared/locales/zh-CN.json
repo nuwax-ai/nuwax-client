@@ -1563,5 +1563,10 @@
   "Claw.Android.errors.cancelled": "操作已取消，请重新检测或开启。",
   "Claw.Android.errors.noDevices": "未检测到设备。请连接手机，开启 USB 调试并确认调试授权。",
   "Claw.Android.errors.invalidScreenshot": "无法读取手机截图，已停止操作。请检查手机后重新开启。",
-  "Claw.Android.errors.operationFailed": "操作失败，请重试。"
+  "Claw.Android.errors.operationFailed": "操作失败，请重试。",
+  "Claw.Settings.conversation.title": "会话显示",
+  "Claw.Settings.conversation.desc": "选择对话中过程信息的展示详略。折叠只保留回答，点开才看过程。",
+  "Claw.Settings.conversation.folded": "折叠",
+  "Claw.Settings.conversation.standard": "标准",
+  "Claw.Settings.conversation.detailed": "详尽"
 }
