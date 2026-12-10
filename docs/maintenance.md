@@ -3,6 +3,7 @@
 ## 依赖与源码来源
 
 - 每月检查外层 GitHub Actions、基座 pnpm 依赖、前端 pnpm 依赖及打包下载的 Node/Git/uv/nuwaxcode 等运行资源；先在各自源码仓升级、跑对应门禁，再更新外层 gitlink。
+- 随安装包分发的 npm 包树（`@opencode-ai/plugin`、chrome-devtools/openui/ask-question 三个 MCP 包、pnpm）钉在 `nuwa-electron-shell/crates/agent-electron-client/scripts/bundles/` 各自的清单与锁文件里，每月一并检查 npm 上有无新版本。升级时改清单里的版本，在清单目录用 `npm install --package-lock-only --registry=https://registry.npmjs.org` 重新生成锁文件（现有三份锁文件即此来源），跑 `npm run prepare:all` 让构建期校验通过后走普通评审；插件版本必须等于随包引擎（nuwaxcode）的版本，升级引擎时一起改。
 - 基座使用 pnpm 9.15.5，前端与外层声明 pnpm 10.27.0；不要用外层版本覆写基座锁文件。依赖安全告警按影响产品、可利用面和可升级版本记录处理结果。
 - 发布 tag 的 gitlink 是源码事实源。`release-provenance.json` 和五平台 `build-manifest-*.json` 是安装包来源证据；源码提交、构建、同步、安装验收分别记录。
 

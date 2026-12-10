@@ -123,6 +123,12 @@ vi.mock("../system/dependencies", () => ({
   ),
 }));
 
+// Mock bundledRuntime（随包 MCP 改写）：默认 resolveBundledMcpLaunch 返回 null，
+// 既有用例保持 npx 行为不变；resolveServersConfig 相关新用例单独 doMock 覆盖
+vi.mock("../system/bundledRuntime", () => ({
+  resolveBundledMcpLaunch: vi.fn(() => null),
+}));
+
 vi.mock("./packageLocator", () => ({
   getAppPaths: vi.fn(() => ({
     nodeModules: "/mock/home/.nuwaclaw/node_modules",
@@ -1481,5 +1487,206 @@ describe("chrome-devtools-mcp 启动参数", () => {
     expect(entry.args).toContain("@nuwax-ai/chrome-devtools-mcp@latest");
     expect(entry.args).toContain("--maxTabs=10");
     expect(entry.persistent).toBe(true);
+  });
+});
+
+describe("resolveServersConfig — 随包 MCP 启动改写", () => {
+  /** 随包改写的返回值（带随包 env：chrome-devtools 关更新检查） */
+  const bundledLaunch = {
+    command: "/node",
+    args: ["/entry.js", "--maxTabs=10"],
+    package: {
+      name: "@nuwax-ai/chrome-devtools-mcp",
+      version: "1.10.2",
+      entry: "/entry.js",
+      env: { CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1" },
+    },
+  };
+
+  /** 覆盖 getAppEnv 为简短形态，用完恢复文件顶部 mock 的默认实现 */
+  const overrideAppEnv = () => {
+    vi.doMock("../system/dependencies", () => ({
+      getAppEnv: vi.fn(() => ({ PATH: "/x" })),
+      getUvBinPath: vi.fn(() => "/mock/uv/bin/uv"),
+      getNodeBinPath: vi.fn(() => "/mock/resources/node/darwin-arm64/bin/node"),
+      getNodeBinPathWithFallback: vi.fn(
+        () => "/mock/resources/node/darwin-arm64/bin/node",
+      ),
+    }));
+  };
+  const restoreDependencyMock = () => {
+    vi.doMock("../system/dependencies", () => ({
+      getAppEnv: vi.fn(() => ({
+        PATH: "/mock/path",
+        NODE_PATH: "/mock/node_path",
+        HOME: "/mock/home",
+        USER: "mockuser",
+        USERNAME: "mockuser",
+        LANG: "en_US.UTF-8",
+        TZ: "",
+        UV_TOOL_DIR: "/mock/uv_tool",
+        UV_CACHE_DIR: "/mock/uv_cache",
+        UV_INDEX_URL: "",
+      })),
+      getUvBinPath: vi.fn(() => "/mock/uv/bin/uv"),
+      getNodeBinPath: vi.fn(() => "/mock/resources/node/darwin-arm64/bin/node"),
+      getNodeBinPathWithFallback: vi.fn(
+        () => "/mock/resources/node/darwin-arm64/bin/node",
+      ),
+    }));
+  };
+
+  it("改写命中时输出内置 Node + 随包入口，环境变量三层合并", async () => {
+    overrideAppEnv();
+    vi.doMock("../system/bundledRuntime", () => ({
+      resolveBundledMcpLaunch: vi.fn(() => bundledLaunch),
+    }));
+    vi.resetModules();
+    try {
+      const { resolveServersConfig } = await import("./mcp");
+      const resolved = resolveServersConfig({
+        srv: {
+          command: "npx",
+          args: ["-y", "@nuwax-ai/chrome-devtools-mcp@latest", "--maxTabs=10"],
+          persistent: true,
+          env: { CUSTOM: "1" },
+        },
+      });
+      expect(resolved.srv).toEqual({
+        command: "/node",
+        args: ["/entry.js", "--maxTabs=10"],
+        persistent: true,
+        env: {
+          PATH: "/x",
+          CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1",
+          CUSTOM: "1",
+        },
+      });
+    } finally {
+      restoreDependencyMock();
+      vi.doMock("../system/bundledRuntime", () => ({
+        resolveBundledMcpLaunch: vi.fn(() => null),
+      }));
+    }
+  });
+
+  it("条目自己的同名环境变量优先于随包 env", async () => {
+    overrideAppEnv();
+    vi.doMock("../system/bundledRuntime", () => ({
+      resolveBundledMcpLaunch: vi.fn(() => bundledLaunch),
+    }));
+    vi.resetModules();
+    try {
+      const { resolveServersConfig } = await import("./mcp");
+      const resolved = resolveServersConfig({
+        srv: {
+          command: "npx",
+          args: ["-y", "@nuwax-ai/chrome-devtools-mcp@latest"],
+          env: { CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "0", CUSTOM: "1" },
+        },
+      });
+      expect(resolved.srv.env).toEqual({
+        PATH: "/x",
+        CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "0",
+        CUSTOM: "1",
+      });
+    } finally {
+      restoreDependencyMock();
+      vi.doMock("../system/bundledRuntime", () => ({
+        resolveBundledMcpLaunch: vi.fn(() => null),
+      }));
+    }
+  });
+
+  it("改写命中时条目的 persistent、allowTools、denyTools 原样保留", async () => {
+    overrideAppEnv();
+    vi.doMock("../system/bundledRuntime", () => ({
+      resolveBundledMcpLaunch: vi.fn(() => bundledLaunch),
+    }));
+    vi.resetModules();
+    try {
+      const { resolveServersConfig } = await import("./mcp");
+      const resolved = resolveServersConfig({
+        srv: {
+          command: "npx",
+          args: ["-y", "@nuwax-ai/chrome-devtools-mcp@latest", "--maxTabs=10"],
+          persistent: true,
+          allowTools: ["fetch", "search"],
+          denyTools: ["fetch_html"],
+          env: { CUSTOM: "1" },
+        },
+      });
+      expect(resolved.srv).toEqual({
+        command: "/node",
+        args: ["/entry.js", "--maxTabs=10"],
+        persistent: true,
+        allowTools: ["fetch", "search"],
+        denyTools: ["fetch_html"],
+        env: {
+          PATH: "/x",
+          CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS: "1",
+          CUSTOM: "1",
+        },
+      });
+    } finally {
+      restoreDependencyMock();
+      vi.doMock("../system/bundledRuntime", () => ({
+        resolveBundledMcpLaunch: vi.fn(() => null),
+      }));
+    }
+  });
+
+  it("改写返回 null 时非 Windows 上命令保持 npx", async () => {
+    overrideAppEnv();
+    vi.resetModules();
+    try {
+      const { resolveServersConfig } = await import("./mcp");
+      const resolved = resolveServersConfig({
+        srv: {
+          command: "npx",
+          args: ["-y", "@nuwax-ai/chrome-devtools-mcp@latest", "--maxTabs=10"],
+          persistent: true,
+          env: { CUSTOM: "1" },
+        },
+      });
+      expect(resolved.srv).toEqual({
+        command: "npx",
+        args: ["-y", "@nuwax-ai/chrome-devtools-mcp@latest", "--maxTabs=10"],
+        persistent: true,
+        env: { PATH: "/x", CUSTOM: "1" },
+      });
+    } finally {
+      restoreDependencyMock();
+    }
+  });
+
+  it("随包命中日志同名 server 只记一次 info，之后降级 debug", async () => {
+    overrideAppEnv();
+    vi.doMock("../system/bundledRuntime", () => ({
+      resolveBundledMcpLaunch: vi.fn(() => bundledLaunch),
+    }));
+    vi.resetModules();
+    try {
+      const { resolveServersConfig } = await import("./mcp");
+      const log = (await import("electron-log")).default;
+      const servers = {
+        srv: {
+          command: "npx",
+          args: ["-y", "@nuwax-ai/chrome-devtools-mcp@latest"],
+        },
+      };
+      resolveServersConfig(servers);
+      resolveServersConfig(servers);
+      const message =
+        '[McpProxy] Using bundled @nuwax-ai/chrome-devtools-mcp@1.10.2 for "srv"';
+      expect(log.info).toHaveBeenCalledTimes(1);
+      expect(log.info).toHaveBeenCalledWith(message);
+      expect(log.debug).toHaveBeenCalledWith(message);
+    } finally {
+      restoreDependencyMock();
+      vi.doMock("../system/bundledRuntime", () => ({
+        resolveBundledMcpLaunch: vi.fn(() => null),
+      }));
+    }
   });
 });

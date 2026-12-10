@@ -187,11 +187,22 @@ async function main() {
     'prepare:agent-desktop',
     'prepare:nuwax-file-server',
     'prepare:claude-code-acp-ts',
+    'prepare:mcp',
+    'prepare:pnpm',
   ];
   console.log(`[prepare-all] Phase 2: 并行执行 ${phase2.length} 个脚本`);
   const r2 = await runParallel(phase2);
   if (r2.code !== 0) {
     console.error('[prepare-all] Phase 2 有脚本失败');
+    process.exit(1);
+  }
+
+  // Phase 2b: 插件随包准备须排在 nuwaxcode 之后——它要读 resources/nuwaxcode/.version
+  // 校验版本一致，不能与 prepare:nuwaxcode 并行（Phase 2 内顺序无保证）。
+  console.log('[prepare-all] Phase 2b: 顺序执行 prepare:opencode-plugin');
+  const r2b = await runSequential(['prepare:opencode-plugin']);
+  if (r2b.code !== 0) {
+    console.error('[prepare-all] Phase 2b 失败，终止');
     process.exit(1);
   }
 

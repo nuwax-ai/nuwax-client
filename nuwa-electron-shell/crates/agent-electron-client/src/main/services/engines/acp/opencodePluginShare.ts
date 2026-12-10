@@ -12,6 +12,12 @@
  *   - Windows：directory junction（无需管理员 / Developer Mode）
  *   - macOS / Linux：symbolic link (type=dir)
  *   - 链接失败：记录警告并跳过（引擎仍可自行安装，不阻断启动）
+ *
+ * 安装来源（内网离线方案 specs/intranet-offline-runtime-bundles.md）：
+ *   共享目录未就绪时优先从随包目录复制（resources/opencode-plugin，版本与
+ *   引擎一致），复制失败或随包缺失/版本不一致才回落 npm install；应用
+ *   启动后由 bootstrap/startup.ts 后台预热，会话与预热共用同一次进行中
+ *   的任务（P6），复制走暂存 + 整体换入（atomicDirCopy）。
  */
 
 import { execFile, spawn, type ChildProcess } from "child_process";
@@ -21,7 +27,12 @@ import log from "electron-log";
 import { getAppDataDir, getResourcesPath } from "../../system/appPaths";
 import { getAppEnv } from "../../system/appEnv";
 import { isWindows } from "../../system/shellEnv";
+import {
+  getBundledOpencodePlugin,
+  type BundledOpencodePlugin,
+} from "../../system/bundledRuntime";
 import { getAcpSetupBudgets, setupTimeoutMessage } from "./acpSetupBudgets";
+import { copyDirReplacing } from "../../utils/atomicDirCopy";
 
 const PLUGIN_PACKAGE = "@opencode-ai/plugin";
 const SHARED_SEGMENT = "shared";
@@ -172,22 +183,108 @@ function runNpmInstallInDir(
   });
 }
 
+/** ensureSharedOpencodePlugin / warmSharedOpencodePlugin 的结果形态 */
+interface SharedPluginResult {
+  ok: boolean;
+  sharedDir: string;
+  error?: string;
+}
+
 /**
- * 确保共享目录已安装指定版本插件（幂等）。
+ * 进行中的共享插件准备任务（规格 P6：会话启动时复用同一次任务）。
+ *
+ * 以 sharedDir 为键：同版本并发调用共用同一次复制，不同版本互不影响；
+ * 任务结束（无论成败）后从 Map 删除，失败结果不缓存。
+ * allowNpmFallback=false 是 warm 发起的「只复制、不回落 npm」任务。
  */
-export async function ensureSharedOpencodePlugin(
+interface InflightSharedPluginTask {
+  promise: Promise<SharedPluginResult>;
+  allowNpmFallback: boolean;
+}
+
+const inflightSharedPluginTasks = new Map<string, InflightSharedPluginTask>();
+
+/**
+ * 把随包插件目录复制到共享目录（暂存 + 整体换入，见 atomicDirCopy）。
+ * 成功记一行 info 带耗时；失败抛出，由调用方决定回落与否；
+ * 换入后删不干净的旧目录由 onLeftover 记一行 warn。
+ */
+async function copyBundledPlugin(
+  bundled: BundledOpencodePlugin,
+  sharedDir: string,
+): Promise<void> {
+  const startedAt = Date.now();
+  await copyDirReplacing(bundled.dir, sharedDir, {
+    onLeftover: (dir) =>
+      log.warn(
+        `[OpencodePluginShare] Bundled plugin replace left old dir behind: ${dir}`,
+      ),
+  });
+  log.info(
+    `[OpencodePluginShare] Copied bundled plugin ${PLUGIN_PACKAGE}@${bundled.version} to ${sharedDir} (${Date.now() - startedAt}ms)`,
+  );
+}
+
+/**
+ * 单次准备任务（不进 Map，不带并发去重）：
+ * 1. 共享目录已就绪 → 直接成功（P1）。
+ * 2. 随包命中（存在且版本等于请求版本）→ 复制；复制没抛错但仍不就绪，
+ *    视同复制失败（半成品内容不可用）。allowNpmFallback=false（warm）到
+ *    此为止；true（ensure）记 warn 后往下走。
+ * 3. 现有 npm 安装路径，原样保留（P3：随包缺失/版本不一致；P4：回落）。
+ */
+async function runSharedPluginTask(
   version: string,
-): Promise<{ ok: boolean; sharedDir: string; error?: string }> {
-  const sharedDir = getSharedOpencodePluginDir(version);
+  sharedDir: string,
+  allowNpmFallback: boolean,
+): Promise<SharedPluginResult> {
+  if (sharedNodeModulesReady(sharedDir)) {
+    return { ok: true, sharedDir };
+  }
+
+  const bundled = getBundledOpencodePlugin();
+  const bundledHit = bundled && bundled.version === version ? bundled : null;
+  if (!allowNpmFallback && !bundledHit) {
+    // warm（不回落 npm）只在随包命中时动作：预检（warmSharedOpencodePlugin）
+    // 之后随包随时可能缺失/失效（开关、资源被删），任务体自身保证这一不变量，
+    // 绝不落进下面的 npm 安装段
+    return {
+      ok: false,
+      sharedDir,
+      error: `bundled opencode plugin unavailable for version ${version}`,
+    };
+  }
+  if (bundledHit) {
+    let copyError: unknown = null;
+    try {
+      await copyBundledPlugin(bundledHit, sharedDir);
+      if (!sharedNodeModulesReady(sharedDir)) {
+        copyError = new Error(
+          "bundled plugin copied but shared node_modules missing",
+        );
+      }
+    } catch (err) {
+      copyError = err;
+    }
+    if (copyError === null) {
+      return { ok: true, sharedDir };
+    }
+    log.warn("[OpencodePluginShare] Bundled plugin copy failed:", copyError);
+    if (!allowNpmFallback) {
+      return {
+        ok: false,
+        sharedDir,
+        error:
+          copyError instanceof Error ? copyError.message : String(copyError),
+      };
+    }
+  }
+
   fs.mkdirSync(sharedDir, { recursive: true });
 
   const pkgPath = path.join(sharedDir, "package.json");
   if (!fs.existsSync(pkgPath)) {
     fs.writeFileSync(pkgPath, pluginPackageJson(version) + "\n", "utf-8");
-  }
-
-  if (sharedNodeModulesReady(sharedDir)) {
-    return { ok: true, sharedDir };
   }
 
   // 写明依赖后再 install，便于 npm / 排障查看
@@ -208,6 +305,79 @@ export async function ensureSharedOpencodePlugin(
     };
   }
   return { ok: true, sharedDir };
+}
+
+function startSharedPluginTask(
+  version: string,
+  sharedDir: string,
+  allowNpmFallback: boolean,
+): Promise<SharedPluginResult> {
+  const task: InflightSharedPluginTask = {
+    allowNpmFallback,
+    promise: runSharedPluginTask(version, sharedDir, allowNpmFallback).finally(
+      () => {
+        // 任务结束（无论成败）后清掉：失败结果不缓存，下次调用起全新任务
+        inflightSharedPluginTasks.delete(sharedDir);
+      },
+    ),
+  };
+  inflightSharedPluginTasks.set(sharedDir, task);
+  return task.promise;
+}
+
+/**
+ * 取共享插件准备任务；已有进行中的任务则复用同一次（P6）。
+ *
+ * warm（allowNpmFallback=false）直接复用任何既有任务的结果；ensure 等
+ * warm 发起（不许回落）的任务且结果不 ok 时，自己再起一个允许 npm 的
+ * 任务（随包仍命中就再试一次复制，再失败才 npm）——ensure 不能因为
+ * 「等了一个不许回落的任务」而丢掉自己的 npm 安装。
+ */
+function startOrJoinSharedPluginTask(
+  version: string,
+  allowNpmFallback: boolean,
+): Promise<SharedPluginResult> {
+  const sharedDir = getSharedOpencodePluginDir(version);
+  const existing = inflightSharedPluginTasks.get(sharedDir);
+  if (!existing) {
+    return startSharedPluginTask(version, sharedDir, allowNpmFallback);
+  }
+  if (!allowNpmFallback || existing.allowNpmFallback) {
+    return existing.promise;
+  }
+  return existing.promise.then((result) =>
+    // 重试期间第三个调用者通过递归共用这次新任务，不重复起任务
+    result.ok ? result : startOrJoinSharedPluginTask(version, true),
+  );
+}
+
+/**
+ * 确保共享目录已安装指定版本插件（幂等）；随包优先复制、失败回落 npm，
+ * 与后台预热共用同一次进行中的任务（P6）。
+ */
+export async function ensureSharedOpencodePlugin(
+  version: string,
+): Promise<SharedPluginResult> {
+  return startOrJoinSharedPluginTask(version, true);
+}
+
+/**
+ * 应用启动后的后台预热（spec 4.2「应用启动后在后台先复制一份」）：
+ * 引擎版本与随包插件都有且版本相等才动作；只复制，失败不回落 npm
+ * （后台不该自己跑安装）；与 ensure 共用同一次进行中的任务。
+ * 返回共享目录是否就绪。
+ */
+export async function warmSharedOpencodePlugin(): Promise<boolean> {
+  const version = resolveOpencodePluginVersion();
+  if (!version) {
+    return false;
+  }
+  const bundled = getBundledOpencodePlugin();
+  if (!bundled || bundled.version !== version) {
+    return false;
+  }
+  const result = await startOrJoinSharedPluginTask(version, false);
+  return result.ok;
 }
 
 function pathIsSymlinkOrJunction(p: string): boolean {

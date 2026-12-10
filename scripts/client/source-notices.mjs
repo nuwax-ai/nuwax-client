@@ -29,7 +29,14 @@ export function generateThirdPartyNotices(root, options = {}) {
     !entry.resourceDirectory || !paths || Object.hasOwn(paths, name)));
   const binaryIds = new Set(Object.entries(selected).filter(([id]) => independent.has(id))
     .flatMap(([id, entry]) => [entry.id ?? id, ...(entry.components ?? []).map(component => component.id)]));
-  const sources = buildNotices({ root, manifest: { resources: selected, allow: sourceManifest.allow }, npmComponents: [], platform: options.platform ?? process.platform });
+  // sources 这一路要能从随包目录读版本：resourcePaths 只含独立资源目录（与下方
+  // 给原生声明那次的反过滤对称）。不传 resourcesDir：它会把磁盘上所有资源目录
+  // 都当成「应当在清单里」，原生资源目录不在这一次的清单里，严格模式下会报
+  // UNDECLARED_RESOURCE。
+  const independentPaths = paths
+    ? Object.fromEntries(Object.entries(paths).filter(([name]) => independent.has(name)))
+    : undefined;
+  const sources = buildNotices({ root, manifest: { resources: selected, allow: sourceManifest.allow }, resourcePaths: independentPaths, npmComponents: [], platform: options.platform ?? process.platform });
   if (options.strict && sources.problems.length) throw new Error('[third-party] Vendored source admission failed: ' + sources.problems.map(problem => `${problem.code}:${problem.id}`).join(', '));
   const result = generateNativeNotices(root, { ...options, ...(paths ? { resourcePaths: Object.fromEntries(Object.entries(paths).filter(([name]) => !independent.has(name))) } : {}) });
   const ids = new Set(result.components.map(component => component.id));

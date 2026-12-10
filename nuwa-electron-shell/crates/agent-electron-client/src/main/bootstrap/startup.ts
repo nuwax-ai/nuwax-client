@@ -126,6 +126,13 @@ export async function runStartupTasks(): Promise<void> {
     log.warn("[McpProxy] Init config failed:", e);
   }
 
+  // 内网离线：随包插件后台先复制一份，首个会话不必现场装依赖（specs P6）
+  setImmediate(() => {
+    void import("../services/engines/acp/opencodePluginShare")
+      .then((m) => m.warmSharedOpencodePlugin())
+      .catch((err) => log.warn("[Init] Bundled plugin warm-up failed:", err));
+  });
+
   // 客户端升级后：若 appVersion 或 installVersion 变化，后台同步初始化依赖到写死版本
   // 同步检查是否需要 dep sync，提前设置标志，避免 renderer 在 setImmediate 之前
   // 读到 syncInProgress=false 而过早启动服务（竞态条件）

@@ -75,6 +75,22 @@ test('independent desktop binaries retain license admission without admitting un
   assert.throws(() => generatePackagedNotices(root, options), /MISSING_LICENSE_TEXT/);
 });
 
+test('auto versions of independent resources resolve from their bundled package.json', t => {
+  const root = tmp(t);
+  write(path.join(root, 'third-party/desktop.txt'), MIT);
+  write(path.join(root, 'third-party/manifest.json'), { schema: 1, npmRoots: [], resources: {} });
+  write(path.join(root, 'third-party/source-components.json'), { schema: 1, components: {
+    'bundled-bits': { id: 'bundled-bits', resourceDirectory: 'bundled-bits', name: 'Bundled bits', version: 'auto', license: 'MIT', licenseFile: 'third-party/desktop.txt', sourceUrl: 'https://example.test/bundled-bits', checkIntegrity: true },
+  } });
+  // 随包资源目录：带 version 的 package.json（scripts/bundles 的产物形态）
+  write(path.join(root, 'resources/bundled-bits/package.json'), { name: 'nuwax-bundled-bits', version: '2.3.4', private: true });
+  const options = { outDir: path.join(root, 'out'), resourcePaths: { 'bundled-bits': path.join(root, 'resources/bundled-bits') }, strict: true };
+  const result = generatePackagedNotices(root, options);
+  const component = result.document.components.find((entry) => entry.id === 'bundled-bits');
+  assert.equal(component.kind, 'binary');
+  assert.equal(component.version, '2.3.4');
+});
+
 test('detectLicense recognises common license texts and refuses to guess', () => {
   assert.equal(detectLicense(MIT), 'MIT');
   assert.equal(detectLicense(MIT.replaceAll(' ', '\n  ')), 'MIT');

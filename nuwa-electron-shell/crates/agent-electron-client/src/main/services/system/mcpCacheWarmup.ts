@@ -11,6 +11,7 @@
  * - 幂等：标记文件 + isPackageInNpxCache 谓词双判（谓词为唯一真理，应对 GC 自愈）
  *
  * 必须在 maintainNpmPackageCache()（GC）之后执行，否则 GC 清掉 _npx 后预热白做。
+ * 已随包的 MCP 包（bundledRuntime 命中）不走 npx，预热也跳过，不再为它们联网。
  */
 
 import { spawn } from "child_process";
@@ -20,6 +21,7 @@ import log from "electron-log";
 import { getAppDataDir } from "./appPaths";
 import { getAppEnv } from "./appEnv";
 import { isWindows } from "./shellEnv";
+import { resolveBundledMcpLaunch } from "./bundledRuntime";
 import {
   getBundledNodeBinDir,
   getNodeBinPathWithFallback,
@@ -270,7 +272,11 @@ export async function warmupMcpNpxCache(
   const pollIntervalMs = options?.pollIntervalMs ?? MCP_WARMUP_POLL_INTERVAL_MS;
   const killGraceMs = options?.killGraceMs ?? WARMUP_KILL_GRACE_MS;
   const appVersion = options?.appVersion ?? getAppVersion();
-  const specs = [...MCP_WARMUP_SPECS];
+  // 已随包的包运行时按「内置 Node + 随包入口」启动（resolveServersConfig 会改写），
+  // 预热也一并跳过：启动期不再为它们联网。幂等判断与状态文件都用过滤后的 specs。
+  const specs = [...MCP_WARMUP_SPECS].filter(
+    (spec) => !resolveBundledMcpLaunch("npx", ["-y", spec]),
+  );
 
   const empty = (
     reason: string,
@@ -283,6 +289,9 @@ export async function warmupMcpNpxCache(
     npxDir,
     ...extra,
   });
+
+  // 全部已随包：没有需要预热的包，也不必再解析 npx 命令
+  if (specs.length === 0) return empty("all bundled");
 
   const cmd = resolveWarmupNpxCommand();
   if (!cmd) return empty("npx unavailable");

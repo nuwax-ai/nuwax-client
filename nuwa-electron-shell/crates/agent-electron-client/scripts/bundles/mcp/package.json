@@ -1,0 +1,9 @@
+{
+  "name": "nuwax-bundled-mcp",
+  "private": true,
+  "dependencies": {
+    "@nuwax-ai/chrome-devtools-mcp": "1.10.2",
+    "@nuwax-ai/openui-mcp": "0.3.13",
+    "nuwax-ask-question-mcp": "4.0.2"
+  }
+}

@@ -88,14 +88,27 @@ export function resourceSpecs(client, platform = process.platform, arch = proces
     ['ttyd', [path.join(r, 'ttyd/bin', `ttyd${exe}`)], true],
     ['mcp-proxy', [path.join(r, 'mcp-proxy-ts/dist/index.js'), path.join(r, 'mcp-proxy-ts/dist/lib.bundle.mjs')]],
     ['nuwaxcode', [path.join(r, 'nuwaxcode', platform === 'win32' ? `windows-${arch}` : key, 'bin', `nuwaxcode${exe}`)]],
+    // opencode-plugin 紧跟 nuwaxcode：插件版本与引擎版本一致，须在 nuwaxcode 就绪后准备
+    ['opencode-plugin', [path.join(r, 'opencode-plugin/.version')]],
     ['harness', [path.join(r, 'nuwax-harness-acp-ts/dist/index.js')]],
     ['agent-desktop', [path.join(r, 'agent-desktop', key, `agent-desktop-${key}${exe}`), path.join(r, 'agent-desktop', key, 'source.json')]],
+    // 内网离线运行依赖随包目录（spec: intranet-offline-runtime-bundles.md）
+    ['mcp', [path.join(r, 'mcp/manifest.json')]],
+    ['pnpm', [path.join(r, 'pnpm/node_modules/pnpm/package.json')]],
   ].map(([name, files, optional = false]) => ({ name, script: `prepare:${name}`, files, optional }));
   const root = path.resolve(client, '../../..');
   specs.find(spec => spec.name === 'agent-desktop').inputs = [
     'scripts/client/agent-desktop-resources.mjs', 'scripts/client/agent-desktop-windows.mjs',
     'third-party/patches/agent-desktop-windows-no-focus.patch',
   ].map(file => path.join(root, file));
+  // 随包 npm 包树（插件 / 三个 MCP / pnpm）的版本钉在 scripts/bundles 的清单与
+  // 锁文件里：只改它们时复用键也须失效，热机器才会重新生成（CI 发版走无条件的
+  // prepare:all，不走这里的复用键）
+  const bundleInputs = (name, extra = []) => ['package.json', 'package-lock.json', ...extra]
+    .map(file => path.join(client, 'scripts', 'bundles', name, file));
+  specs.find(spec => spec.name === 'opencode-plugin').inputs = bundleInputs('opencode-plugin');
+  specs.find(spec => spec.name === 'mcp').inputs = bundleInputs('mcp', ['bundle.json']);
+  specs.find(spec => spec.name === 'pnpm').inputs = bundleInputs('pnpm');
   if (platform === 'win32') {
     specs.splice(1, 0, { name: 'git', script: 'prepare:git', files: [path.join(r, 'git/cmd/git.exe'), path.join(r, 'git/bin/bash.exe')] });
   }
