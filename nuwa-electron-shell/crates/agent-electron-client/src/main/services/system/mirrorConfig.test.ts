@@ -164,6 +164,37 @@ describe("validateMirrorSettings", () => {
     expect(problems.join()).not.toContain("secret");
   });
 
+  it("redacts every array item in the problem line for a non-string value", async () => {
+    const { validateMirrorSettings } = await import("./mirrorConfig");
+    const result = validateMirrorSettings({
+      pypiIndexUrl: [
+        "https://alice:secret1@host/simple",
+        "https://bob:secret2@host/simple",
+      ],
+    });
+    expect(result.values.pypiIndexUrl).toBeUndefined();
+    // String(数组) 把数组拼成一个串，锚在行首的脱敏只覆盖第一项：
+    // 必须逐项脱敏，第二项起的凭据不能原样进日志和设置页
+    expect(result.problems).toEqual([
+      "pypiIndexUrl: ignored (https://***@host/simple,https://***@host/simple)",
+    ]);
+    expect(result.problems.join()).not.toContain("secret1");
+    expect(result.problems.join()).not.toContain("secret2");
+  });
+
+  it("redacts nested array items in the problem line recursively", async () => {
+    const { validateMirrorSettings } = await import("./mirrorConfig");
+    const result = validateMirrorSettings({
+      npmRegistry: [["https://u:secret@h/x", 1], "https://v:secret@h/y"],
+    });
+    expect(result.values.npmRegistry).toBeUndefined();
+    // 递归逐项脱敏、逗号拼接与 String(数组) 同形（嵌套数组摊平，数字原样）
+    expect(result.problems).toEqual([
+      "npmRegistry: ignored (https://***@h/x,1,https://***@h/y)",
+    ]);
+    expect(result.problems.join()).not.toContain("secret");
+  });
+
   it("keeps caCertFile when it is an existing absolute path", async () => {
     const { validateMirrorSettings } = await import("./mirrorConfig");
     const certPath = path.join(h.tmpHome, "cert.txt");
@@ -695,6 +726,35 @@ describe("applyMirrorConfig", () => {
     expect(summary.npmRegistry).toBe("https://***@host/repository/npm-public/");
     expect(JSON.stringify(summary)).not.toContain("prefix");
     expect(JSON.stringify(summary)).not.toContain("secret");
+  });
+
+  it("redacts every array item when a non-string value reaches the effective log and problems", async () => {
+    // 字段写成数组被校验拒掉：问题行经 applyMirrorConfig 进 warn 日志、
+    // 经 summarizeMirror 回给设置页，每一项的凭据都不得出现
+    const { resolveMirrorConfig, applyMirrorConfig, summarizeMirror } =
+      await import("./mirrorConfig");
+    const log = (await import("electron-log")).default;
+    const resolved = applyMirrorConfig(
+      resolveMirrorConfig({
+        file: {
+          pypiIndexUrl: [
+            "https://alice:secret1@host/simple",
+            "https://bob:secret2@host/simple",
+          ],
+        },
+      }),
+    );
+    expect(log.warn).toHaveBeenCalledWith(
+      "[Mirrors] pypiIndexUrl: ignored (https://***@host/simple,https://***@host/simple) from file",
+    );
+    for (const call of vi.mocked(log.warn).mock.calls) {
+      expect(String(call[0])).not.toContain("secret1");
+      expect(String(call[0])).not.toContain("secret2");
+    }
+    for (const problem of summarizeMirror(resolved).problems) {
+      expect(problem).not.toContain("secret1");
+      expect(problem).not.toContain("secret2");
+    }
   });
 
   it("returns the applied config from getResolvedMirrorConfig", async () => {

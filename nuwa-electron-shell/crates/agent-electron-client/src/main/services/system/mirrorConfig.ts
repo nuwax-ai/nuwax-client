@@ -95,13 +95,24 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-function stringifyValue(v: unknown): string {
-  return typeof v === "string" ? v : String(v);
+/**
+ * 问题行的值部分：先脱敏再拼。数组逐项处理——字符串项过地址脱敏（redactMirrorUrl
+ * 的别名就是 redactUrlCredentials），嵌套数组递归，逗号拼接（null/undefined 项按
+ * Array.prototype.join 的规则当空串），与 String(数组) 的结果同形：否则整个数组
+ * 拼成一个串后，锚在行首的脱敏只覆盖第一项，第二项起的凭据会原样进日志和设置页。
+ * 其余非字符串值按 String()（普通对象得到 [object Object]，带不出内容）；单个值
+ * 与非数组值的问题行逐字节不变。
+ */
+function redactProblemValue(value: unknown): string {
+  if (Array.isArray(value)) {
+    return value.map((item) => redactProblemValue(item ?? "")).join(",");
+  }
+  return typeof value === "string" ? redactUrlCredentials(value) : String(value);
 }
 
-/** 问题行的值部分：先过地址脱敏（redactMirrorUrl 的别名就是 redactUrlCredentials）。 */
+/** 一条问题行：`field: ignored (<脱敏后的原值>)`；值部分统一从这里出。 */
 function problemLine(field: string, value: unknown): string {
-  return `${field}: ignored (${redactUrlCredentials(stringifyValue(value))})`;
+  return `${field}: ignored (${redactProblemValue(value)})`;
 }
 
 /**
