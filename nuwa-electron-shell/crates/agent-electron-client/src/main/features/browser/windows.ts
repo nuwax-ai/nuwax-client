@@ -5,6 +5,7 @@ import {
   dialog,
   ipcMain,
   nativeTheme,
+  screen,
   shell,
   type BrowserWindowConstructorOptions,
   type IpcMainInvokeEvent,
@@ -15,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import {
   BROWSER_IPC,
   BROWSER_TOOLBAR_HEIGHT,
-  BROWSER_AUXILIARY_BAR_HEIGHT,
+  browserChromeHeight,
   type BrowserCommand,
   type BrowserState,
 } from "@shared/features/browser/contract";
@@ -53,6 +54,11 @@ type WindowEntry = {
   isolated: boolean;
   /** Stable authenticated ACP session that owns this dedicated window. */
   agentSessionKey: string | null;
+  /** Toolbar chrome stays collapsed to a hover handle until the cursor reaches it. */
+  chromeExpanded: boolean;
+  /** First reveal already happened; later windows open collapsed. */
+  chromeHinted: boolean;
+  chromeWatch: ReturnType<typeof setInterval> | null;
   /** Host-generated opaque id; never a WebContents/BrowserWindow id. */
   agentWindowId: string | null;
   closing: boolean;
@@ -263,6 +269,7 @@ export function createBrowserWindows(ctx: FeatureContext) {
     return {
       ...group.active.state,
       agent,
+      chromeExpanded: group.chromeExpanded,
       activeTabId: group.active.contents.id,
       tabs: group.tabs.map((tab) => ({
         id: tab.contents.id,
@@ -293,7 +300,14 @@ export function createBrowserWindows(ctx: FeatureContext) {
     ) {
       group.showing = true;
       entry.window.show();
+      syncChromeButtons(group);
       entry.window.focus();
+      // A freshly opened window shows its chrome once so the hover handle is
+      // discoverable, then the cursor watch collapses it.
+      if (!group.chromeHinted) {
+        group.chromeHinted = true;
+        watchChrome(entry);
+      }
     }
   };
   const visible = (entry: Entry) => {
@@ -302,11 +316,80 @@ export function createBrowserWindows(ctx: FeatureContext) {
     );
   };
   const layout = (entry: Entry) => {
-    entry.page.toolbarHeight =
-      BROWSER_TOOLBAR_HEIGHT +
-      BROWSER_AUXILIARY_BAR_HEIGHT *
-        (Number(entry.state.finding) + Number(entry.state.addressOpen));
+    entry.page.toolbarHeight = browserChromeHeight(
+      entry.group.chromeExpanded,
+      Number(entry.state.finding) + Number(entry.state.addressOpen),
+    );
     entry.page.invalidateLayout();
+  };
+  // Native traffic lights would otherwise sit on top of the page while the
+  // toolbar is collapsed, so they follow the same reveal state.
+  const syncChromeButtons = (group: WindowEntry) => {
+    if (group.window.isDestroyed()) return;
+    if (process.platform !== "darwin") return;
+    // Full screen already hides the native buttons; sync again on exit.
+    if (group.window.isFullScreen()) return;
+    group.window.setWindowButtonVisibility(group.chromeExpanded);
+  };
+  const stopChromeWatch = (group: WindowEntry) => {
+    if (group.chromeWatch === null) return;
+    clearInterval(group.chromeWatch);
+    group.chromeWatch = null;
+  };
+  const collapseChrome = (entry: Entry) => {
+    const group = entry.group;
+    if (!group.chromeExpanded) return;
+    // Open auxiliary bars and the local loading/error UI live under the toolbar
+    // and need its full height, so never collapse them out of view.
+    if (entry.state.finding || entry.state.addressOpen) return;
+    if (entry.state.error || !entry.hasDocument) return;
+    group.chromeExpanded = false;
+    stopChromeWatch(group);
+    syncChromeButtons(group);
+    layout(entry);
+    push(entry);
+  };
+  const watchChrome = (entry: Entry) => {
+    const group = entry.group;
+    stopChromeWatch(group);
+    const started = Date.now();
+    group.chromeWatch = setInterval(() => {
+      const active = group.active;
+      if (
+        group.disposed ||
+        group.window.isDestroyed() ||
+        !group.chromeExpanded ||
+        !active
+      ) {
+        stopChromeWatch(group);
+        return;
+      }
+      // Give a freshly opened window a moment to show where the toolbar lives.
+      if (Date.now() - started < 900) return;
+      const point = screen.getCursorScreenPoint();
+      const bounds = group.window.getContentBounds();
+      const insideX =
+        point.x >= bounds.x && point.x < bounds.x + bounds.width;
+      const insideTop =
+        point.y >= bounds.y - 1 && point.y <= bounds.y + BROWSER_TOOLBAR_HEIGHT;
+      if (
+        !group.window.isVisible() ||
+        group.window.isMinimized() ||
+        !insideX ||
+        !insideTop
+      )
+        collapseChrome(active);
+    }, 250);
+  };
+  const revealChrome = (entry: Entry) => {
+    const group = entry.group;
+    if (!group.chromeExpanded) {
+      group.chromeExpanded = true;
+      syncChromeButtons(group);
+      layout(entry);
+      push(entry);
+    }
+    watchChrome(entry);
   };
   const activate = (entry: Entry, focus = true) => {
     const group = entry.group;
@@ -324,7 +407,8 @@ export function createBrowserWindows(ctx: FeatureContext) {
   };
   const findOpen = (entry: Entry, enabled: boolean) => {
     entry.state.finding = enabled;
-    layout(entry);
+    if (enabled) revealChrome(entry);
+    else layout(entry);
     if (!enabled) {
       entry.query = "";
       entry.findRequest = -1;
@@ -454,7 +538,11 @@ export function createBrowserWindows(ctx: FeatureContext) {
       case "address-open":
       case "address-close":
         entry.state.addressOpen = command.type === "address-open";
-        layout(entry);
+        if (entry.state.addressOpen) revealChrome(entry);
+        else layout(entry);
+        break;
+      case "chrome-expand":
+        revealChrome(entry);
         break;
       case "agent-revoke":
         if (agentHooks.revokeAll) agentHooks.revokeAll();
@@ -502,6 +590,9 @@ export function createBrowserWindows(ctx: FeatureContext) {
         break;
       }
       case "menu": {
+        // The popup lives below the toolbar, so keep the chrome open until it closes.
+        revealChrome(entry);
+        stopChromeWatch(entry.group);
         const action = (type: BrowserCommand["type"]) => () => {
           void execute(entry, { type } as BrowserCommand).catch(() =>
             ctx.log.warn("[Browser] Menu action failed"),
@@ -569,6 +660,9 @@ export function createBrowserWindows(ctx: FeatureContext) {
             ),
           ),
           y: BROWSER_TOOLBAR_HEIGHT,
+          callback: () => {
+            if (!entry.window.isDestroyed()) watchChrome(entry);
+          },
         });
         break;
       }
@@ -659,6 +753,9 @@ export function createBrowserWindows(ctx: FeatureContext) {
       isolated: options.isolated === true,
       agentSessionKey,
       agentWindowId: agentSessionKey ? randomUUID() : null,
+      chromeExpanded: true,
+      chromeHinted: false,
+      chromeWatch: null,
       closing: false,
       disposed: false,
       toast: createBrowserToast(win, () => ctx.log.warn("[Browser] Toast failed to show")),
@@ -679,6 +776,7 @@ export function createBrowserWindows(ctx: FeatureContext) {
       }
     });
     const update = () => {
+      syncChromeButtons(group);
       if (group.active) push(group.active);
     };
     win.on("maximize", update);
@@ -695,6 +793,7 @@ export function createBrowserWindows(ctx: FeatureContext) {
     });
     win.once("closed", () => {
       group.disposed = true;
+      stopChromeWatch(group);
       windows.delete(toolbarId);
       if (shared === group) shared = null;
       if (
@@ -790,6 +889,7 @@ export function createBrowserWindows(ctx: FeatureContext) {
         maximized: false,
         fullscreen: false,
         addressOpen: false,
+        chromeExpanded: group.chromeExpanded,
         error: null,
         agentOwned: group.agentSessionKey !== null,
         agent: null,
@@ -850,12 +950,15 @@ export function createBrowserWindows(ctx: FeatureContext) {
       entry.state.url = webUrl(url) ?? entry.state.url;
       entry.state.error = entry.state.labels.failed;
       page.view.setVisible(false);
+      // The local error UI needs the revealed toolbar to be readable.
+      revealChrome(entry);
       push(entry);
       show(entry);
     });
     wc.on("render-process-gone", () => {
       entry.state.error = entry.state.labels.failed;
       page.view.setVisible(false);
+      revealChrome(entry);
       push(entry);
       show(entry);
     });
