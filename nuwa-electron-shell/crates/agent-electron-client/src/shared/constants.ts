@@ -431,6 +431,9 @@ export const I18N_KEYS = {
     system: "Claw.Browser.system",
     settingsLoadFailed: "Claw.Browser.settingsLoadFailed",
     settingsSaveFailed: "Claw.Browser.settingsSaveFailed",
+    passkeyTitle: "Claw.Browser.passkeyTitle",
+    passkeyMessage: "Claw.Browser.passkeyMessage",
+    passkeyCancel: "Claw.Browser.passkeyCancel",
   },
   DistCheck: {
     LINK: "Claw.About.distCheck.link",
