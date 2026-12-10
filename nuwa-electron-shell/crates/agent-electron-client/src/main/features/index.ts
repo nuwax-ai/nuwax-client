@@ -326,6 +326,7 @@ export { applyCuaCapabilityNotice } from "./computer-use/cuaSessionNotice";
 export { formatLocalFileTimestamp } from "./_kit/fileTimestamp";
 
 export {
+  closeBrowserTabForWindow,
   createDesktopBrowserPage,
   isAgentOwnedBrowserPage,
   isDesktopBrowserAvailable,

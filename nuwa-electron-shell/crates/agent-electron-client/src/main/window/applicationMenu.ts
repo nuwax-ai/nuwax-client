@@ -17,6 +17,8 @@ export interface ApplicationMenuActions {
   reload: () => void;
   back: () => void;
   forward: () => void;
+  /** Cmd+W 先作用于焦点窗口的当前页签，浏览器窗口只在最后一个页签关闭后才整窗关闭。 */
+  close: () => void;
   openLogs: () => void;
   capture?: (action: CaptureMenuAction, trigger?: "menu" | "shortcut") => void;
 }
@@ -100,7 +102,8 @@ export function buildMacApplicationMenu(
         { type: "separator" },
         { role: "minimize", label: t(keys.MINIMIZE) },
         { role: "zoom", label: t(keys.ZOOM) },
-        { role: "close", label: t(keys.CLOSE) },
+        // 浏览器窗口的 Cmd+W 走页签关闭；原生 role close 会直接关整窗并级联关闭全部页签。
+        { label: t(keys.CLOSE), accelerator: "CmdOrCtrl+W", click: () => actions.close() },
         { type: "separator" },
         { role: "front", label: t(keys.FRONT) },
       ],
