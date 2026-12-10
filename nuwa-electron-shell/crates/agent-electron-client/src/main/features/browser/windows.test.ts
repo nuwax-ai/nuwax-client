@@ -1,10 +1,30 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("electron", () => ({}));
 import {
+  browserChromeHeight,
+  BROWSER_AUXILIARY_BAR_HEIGHT,
+  BROWSER_CHROME_HANDLE_HEIGHT,
+  BROWSER_TOOLBAR_HEIGHT,
+} from "@shared/features/browser/contract";
+import {
   browserWindowChrome,
   isAgentEligiblePage,
   isBrowserToolbar,
 } from "./windows";
+describe("browser chrome height", () => {
+  it("gives the page everything but the hover handle while collapsed", () => {
+    expect(browserChromeHeight(false)).toBe(BROWSER_CHROME_HANDLE_HEIGHT);
+    expect(browserChromeHeight(true)).toBe(BROWSER_TOOLBAR_HEIGHT);
+  });
+  it("adds each auxiliary bar below the revealed toolbar", () => {
+    expect(browserChromeHeight(true, 2)).toBe(
+      BROWSER_TOOLBAR_HEIGHT + BROWSER_AUXILIARY_BAR_HEIGHT * 2,
+    );
+    expect(browserChromeHeight(false, 1)).toBe(
+      BROWSER_CHROME_HANDLE_HEIGHT + BROWSER_AUXILIARY_BAR_HEIGHT,
+    );
+  });
+});
 describe("browser window chrome", () => {
   it("keeps only native traffic lights on macOS, inside the toolbar", () => {
     expect(browserWindowChrome("darwin")).toMatchObject({

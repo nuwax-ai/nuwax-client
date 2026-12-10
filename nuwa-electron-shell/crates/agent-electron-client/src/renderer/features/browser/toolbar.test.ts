@@ -53,11 +53,15 @@ async function setup(
   }
   const command = vi.fn(async () => true);
   const body = { classList: { toggle: vi.fn() }, dataset: {} as DOMStringMap };
+  const documentEvents = new Map<string, (event: unknown) => void>();
   let renderState: (state: BrowserState) => void = () => {};
   vi.stubGlobal("document", {
     documentElement: { style: { setProperty: vi.fn() } },
     body,
     getElementById: (id: string) => elements.get(id),
+    addEventListener: (type: string, handler: (event: unknown) => void) => {
+      documentEvents.set(type, handler);
+    },
   });
   vi.stubGlobal("window", {
     browserWindow: {
@@ -86,11 +90,13 @@ async function setup(
     findFocusRequest: 0,
     matches: 0,
     activeMatch: 0,
+    chromeExpanded: false,
     labels: {},
   } as BrowserState;
   return {
     body,
     elements,
+    documentEvents,
     command,
     state,
     update: (next: Partial<BrowserState>) => renderState({ ...state, ...next }),
@@ -145,6 +151,30 @@ describe("browser toolbar find state", () => {
     expect(f.elements.get("title")!.textContent).toBe("Current document");
     expect(f.elements.get("findbar")!.hidden).toBe(false);
     expect(f.elements.get("query")!.value).toBe("new term");
+  });
+});
+
+describe("browser toolbar chrome", () => {
+  it("tracks the collapsed chrome state on the body", async () => {
+    const f = await setup();
+    f.update({ chromeExpanded: false });
+    expect(f.body.dataset.chromeExpanded).toBe("false");
+    f.update({ chromeExpanded: true });
+    expect(f.body.dataset.chromeExpanded).toBe("true");
+  });
+  it("reveals collapsed chrome when the pointer reaches the hover handle", async () => {
+    const f = await setup();
+    f.update({ chromeExpanded: false });
+    f.documentEvents.get("mousemove")!({ clientY: 4 });
+    await Promise.resolve();
+    expect(f.command).toHaveBeenLastCalledWith({ type: "chrome-expand" });
+  });
+  it("does not request expansion while the chrome is already open", async () => {
+    const f = await setup();
+    f.update({ chromeExpanded: true });
+    f.documentEvents.get("mousemove")!({ clientY: 4 });
+    await Promise.resolve();
+    expect(f.command).not.toHaveBeenCalledWith({ type: "chrome-expand" });
   });
 });
 
