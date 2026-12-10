@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { redactForLog, redactStringForLog } from './logRedact';
+import { redactForLog, redactStringForLog, redactUrlCredentials } from './logRedact';
 
 describe('logRedact', () => {
   describe('redactForLog', () => {
@@ -278,6 +278,47 @@ describe('logRedact', () => {
         // token 被 sk- 前缀正则匹配，保留 sk- 后 8 字符
         expect(result).toContain('sk-22222222...');
       });
+    });
+  });
+
+  describe('redactUrlCredentials', () => {
+    it('should replace the credentials part of scheme URLs with ***', () => {
+      expect(redactUrlCredentials('http://user:secret@host:8081/simple')).toBe(
+        'http://***@host:8081/simple',
+      );
+      expect(redactUrlCredentials('https://user@host/simple')).toBe('https://***@host/simple');
+      // 协议收任意 scheme：被校验拒掉的非法值（进问题行）同样要脱敏
+      expect(redactUrlCredentials('ftp://user:secret@host/x/')).toBe('ftp://***@host/x/');
+    });
+
+    it('should redact credentials even when the value starts with whitespace', () => {
+      // 问题行里是校验前的原值，可能带首部空白：空白不吃掉锚点，凭据照删
+      expect(redactUrlCredentials(' ftp://user:secret@host/x/')).toBe(' ftp://***@host/x/');
+      expect(redactUrlCredentials('\thttps://user:secret@host/simple')).toBe(
+        '\thttps://***@host/simple',
+      );
+      expect(redactUrlCredentials('\nhttp://user:secret@host/x')).toBe('\nhttp://***@host/x');
+    });
+
+    it('should leave strings without a credentials part unchanged', () => {
+      expect(redactUrlCredentials('https://host/simple')).toBe('https://host/simple');
+      expect(redactUrlCredentials('http://host:8081/simple')).toBe('http://host:8081/simple');
+      expect(redactUrlCredentials('not a url at all')).toBe('not a url at all');
+      expect(redactUrlCredentials(' leading whitespace only')).toBe(' leading whitespace only');
+    });
+
+    it('should redact scheme-internal control characters via the cleaned fallback', () => {
+      // 行首正则匹配不到、但清洗（去控制字符）后能匹配的值也脱敏：
+      // 问题行不能带出密码，即使是对抗性输入
+      expect(redactUrlCredentials('ht\ntp\nz://user:secret@host/x/')).toBe(
+        'httpz://***@host/x/',
+      );
+      expect(redactUrlCredentials('ht\ntp\nz://user:secret@host/x/')).not.toContain('secret');
+    });
+
+    it('should leave control-character values without credentials byte-identical', () => {
+      // 没有凭据的值不走清洗替换路径：逐字节原样返回（含夹控制字符的）
+      expect(redactUrlCredentials('ht\ntp://host/x/')).toBe('ht\ntp://host/x/');
     });
   });
 });

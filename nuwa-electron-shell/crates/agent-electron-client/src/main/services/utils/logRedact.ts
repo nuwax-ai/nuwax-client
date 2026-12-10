@@ -119,3 +119,33 @@ export function redactStringForLog(s: string): string {
       .replace(/(Bearer\s+)([a-zA-Z0-9_-]{8})[a-zA-Z0-9_-]+/gi, "$1$2...")
   );
 }
+
+/**
+ * 地址脱敏：把 `scheme://用户:密码@主机` 里的整段凭据换成 `***`。
+ *
+ * 与上方其他脱敏不同，这里是纯函数且无条件执行——镜像源规格要求地址里的账号密码
+ * 一律不进日志（也不受 LOG_FULL_SECRETS 影响）；不匹配 `scheme://凭据@` 形态的
+ * 字符串原样返回。协议部分收任意 scheme（含被校验拒掉的 ftp:// 等），否则非法
+ * 地址带出的凭据会顺着问题行进日志。行首可能有空白（问题行里是校验前的原值）：
+ * scheme 之前的部分原样保留，锚点不吃掉空白，否则带首部空白的值会漏脱敏。
+ * 行首正则匹配不到、但按 URL 解析器同规则清洗（去控制字符）后能匹配的值也脱敏
+ * （scheme 内夹 `\t` `\n` `\r` 的值——日志会被打包上传排查，问题行不能带出密码，
+ * 即使是对抗性输入）；清洗后仍匹配不到的原样返回入参，普通输入行为逐字节不变。
+ */
+
+/** `scheme://凭据@` 的行首匹配（scheme 前允许空白：问题行里是校验前的原值）。 */
+const URL_CREDENTIALS_PATTERN =
+  /^([\s\u0000-\u001f]*)([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^@/]+)@/;
+
+export function redactUrlCredentials(url: string): string {
+  if (typeof url !== "string") return String(url);
+  const redacted = url.replace(URL_CREDENTIALS_PATTERN, "$1$2***@");
+  if (redacted !== url) return redacted;
+  // 兜底：scheme 内部夹控制字符的值（如 "ht\ntp\nz://…"）行首正则匹配不到；
+  // 按 URL 解析器同样的规则清洗一份副本（去开头的空白与 C0、去串内 \t \n \r）
+  // 再匹配，凭据也换掉
+  const cleaned = url.replace(/^[\s\u0000-\u001f]+/, "").replace(/[\t\n\r]/g, "");
+  return URL_CREDENTIALS_PATTERN.test(cleaned)
+    ? cleaned.replace(URL_CREDENTIALS_PATTERN, "$1$2***@")
+    : url;
+}

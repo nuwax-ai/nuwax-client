@@ -19,6 +19,10 @@ describe("ttydBundledEnvExport", () => {
       PNPM_HOME: "/pnpm/home",
       NPM_CONFIG_REGISTRY: "https://registry.example.com",
       NUWAXCODE_RIPGREP_DIR: "/rg",
+      // 镜像源三键不带 UV_ / NPM_CONFIG_ 前缀，靠显式名单导出
+      NODE_EXTRA_CA_CERTS: "/certs/partner-ca.txt",
+      PIP_INDEX_URL: "https://pypi.example.com/simple",
+      COREPACK_NPM_REGISTRY: "https://registry.example.com",
       HOME: "/should-not-be-exported",
       RANDOM: "x",
     });
@@ -29,6 +33,9 @@ describe("ttydBundledEnvExport", () => {
     expect(picked.PNPM_HOME).toBe("/pnpm/home");
     expect(picked.NPM_CONFIG_REGISTRY).toBe("https://registry.example.com");
     expect(picked.NUWAXCODE_RIPGREP_DIR).toBe("/rg");
+    expect(picked.NODE_EXTRA_CA_CERTS).toBe("/certs/partner-ca.txt");
+    expect(picked.PIP_INDEX_URL).toBe("https://pypi.example.com/simple");
+    expect(picked.COREPACK_NPM_REGISTRY).toBe("https://registry.example.com");
     expect(picked.HOME).toBeUndefined();
     expect(picked.RANDOM).toBeUndefined();
   });
@@ -101,12 +108,25 @@ describe("ttydBundledEnvExport", () => {
     const script = toBashEnvScript(
       pickTtydBundledEnv({
         PATH: "/a:/b",
-        UV_INDEX_URL: "https://pypi.example.com/simple",
+        UV_DEFAULT_INDEX: "https://pypi.example.com/simple",
       }),
     );
     expect(script).toContain("#!/bin/bash");
     expect(script).toContain("export PATH=");
-    expect(script).toContain("export UV_INDEX_URL=");
+    expect(script).toContain("export UV_DEFAULT_INDEX=");
+  });
+
+  it("single-quotes the multi-host UV_INSECURE_HOST value so spaces do not break the script", () => {
+    const script = toBashEnvScript(
+      pickTtydBundledEnv({
+        // uv 的多主机列表用空格分隔（见 appEnv.buildMirrorEnv）：导出进网页终端
+        // 脚本时必须被单引号完整包住，带空格的值才不会破坏 export 行
+        UV_INSECURE_HOST: "127.0.0.1:18765 other.partner.internal",
+      }),
+    );
+    expect(script).toContain(
+      "export UV_INSECURE_HOST='127.0.0.1:18765 other.partner.internal'",
+    );
   });
 
   it("renders powershell env script with $env assignments", () => {

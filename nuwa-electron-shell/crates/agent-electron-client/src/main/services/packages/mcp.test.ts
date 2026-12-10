@@ -114,7 +114,7 @@ vi.mock("../system/dependencies", () => ({
     TZ: "",
     UV_TOOL_DIR: "/mock/uv_tool",
     UV_CACHE_DIR: "/mock/uv_cache",
-    UV_INDEX_URL: "",
+    UV_DEFAULT_INDEX: "",
   })),
   getUvBinPath: vi.fn(() => "/mock/uv/bin/uv"),
   getNodeBinPath: vi.fn(() => "/mock/resources/node/darwin-arm64/bin/node"),

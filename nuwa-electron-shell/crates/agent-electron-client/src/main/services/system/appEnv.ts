@@ -9,9 +9,11 @@
 import * as path from "path";
 import * as fs from "fs";
 import log from "electron-log";
+import type { MirrorField } from "@shared/types/electron";
 import { NPM_MIRRORS, UV_MIRRORS, DEFAULT_MIRROR_CONFIG } from "../constants";
 import { isWindows } from "./shellEnv";
 import { getAppDataDir, getAppBinDir } from "./appPaths";
+import { redactUrlCredentials } from "../utils/logRedact";
 import {
   getUvBinPath,
   ensureUvInAppBin,
@@ -64,27 +66,121 @@ export const MIRROR_PRESETS = {
 export interface MirrorConfig {
   npmRegistry: string;
   uvIndexUrl: string;
+  pythonInstallMirror?: string;
+  caCertFile?: string;
+  nativeTls?: boolean;
+  insecureHosts?: string[];
+  /** 来自自定义配置（文件、环境变量、SQLite、服务端）的字段。决定哪些变量只对自定义源输出。 */
+  customFields: readonly MirrorField[];
+}
+
+/** npm 仓库地址必须带末尾斜杠：内嵌的 Bun 遇到不带斜杠的地址会把路径丢掉。 */
+export function ensureTrailingSlash(url: string): string {
+  return url.endsWith("/") ? url : `${url}/`;
 }
 
 const DEFAULT_MIRROR: MirrorConfig = {
   npmRegistry: DEFAULT_MIRROR_CONFIG.npmRegistry,
   uvIndexUrl: DEFAULT_MIRROR_CONFIG.uvIndexUrl,
+  customFields: [],
 };
 
 /** 运行时缓存，避免每次 spawn 都读 SQLite */
 let _mirrorConfig: MirrorConfig = { ...DEFAULT_MIRROR };
 
+/**
+ * 把运行时镜像状态整体重置回内置预设（可选项与 customFields 清空）。重新生效
+ * （mirrorConfig.applyMirrorConfig）先重置再设置本次的值：配置里消失的字段
+ * （如去掉证书三项）不能残留着继续生效。setMirrorConfig 本身保持局部更新
+ * 语义，供依赖检测等调用方单独更新一项。
+ */
+export function resetMirrorConfig(): void {
+  _mirrorConfig = { ...DEFAULT_MIRROR };
+}
+
 /** 设置镜像配置（持久化由调用方负责写 settings） */
-export function setMirrorConfig(config: Partial<MirrorConfig>): void {
+export function setMirrorConfig(
+  config: Partial<Omit<MirrorConfig, "customFields">>,
+  customFields?: readonly MirrorField[],
+): void {
   if (config.npmRegistry !== undefined)
     _mirrorConfig.npmRegistry = config.npmRegistry;
-  if (config.uvIndexUrl !== undefined)
-    _mirrorConfig.uvIndexUrl = config.uvIndexUrl;
-  log.info("[Dependencies] Mirror config updated:", _mirrorConfig);
+  if (config.uvIndexUrl !== undefined) _mirrorConfig.uvIndexUrl = config.uvIndexUrl;
+  if (config.pythonInstallMirror !== undefined)
+    _mirrorConfig.pythonInstallMirror = config.pythonInstallMirror;
+  if (config.caCertFile !== undefined) _mirrorConfig.caCertFile = config.caCertFile;
+  if (config.nativeTls !== undefined) _mirrorConfig.nativeTls = config.nativeTls;
+  if (config.insecureHosts !== undefined)
+    _mirrorConfig.insecureHosts = [...config.insecureHosts];
+  if (customFields !== undefined) _mirrorConfig.customFields = [...customFields];
+  // 只打脱敏后的地址，不打整个配置对象（地址可能内嵌账号密码）。
+  // debug 级：每次生效的正式日志是 applyMirrorConfig 的 [Mirrors] effective:
+  // 一行（内容重复的这行保留给排查用）
+  log.debug(
+    `[Dependencies] Mirror config updated: npm=${redactUrlCredentials(_mirrorConfig.npmRegistry)}, ` +
+      `pypi=${redactUrlCredentials(_mirrorConfig.uvIndexUrl)}, ` +
+      `python=${_mirrorConfig.pythonInstallMirror ? redactUrlCredentials(_mirrorConfig.pythonInstallMirror) : "-"}, ` +
+      `ca=${_mirrorConfig.caCertFile ?? "-"}, ` +
+      `nativeTls=${_mirrorConfig.nativeTls ?? false}, ` +
+      `insecureHosts=${_mirrorConfig.insecureHosts?.length ?? 0}, ` +
+      `customFields=${_mirrorConfig.customFields.join(",")}`,
+  );
 }
 
 export function getMirrorConfig(): MirrorConfig {
-  return { ..._mirrorConfig };
+  return {
+    ..._mirrorConfig,
+    insecureHosts: _mirrorConfig.insecureHosts
+      ? [..._mirrorConfig.insecureHosts]
+      : undefined,
+    customFields: [..._mirrorConfig.customFields],
+  };
+}
+
+/**
+ * 镜像源环境变量（输出规则见规格 4.4）：
+ * - NPM_CONFIG_REGISTRY / UV_DEFAULT_INDEX 总是输出；npm 地址一律带末尾斜杠
+ *   （内嵌 Bun 不带斜杠会把路径丢掉）。
+ * - NPM_CONFIG_FETCH_RETRIES / COREPACK_NPM_REGISTRY 只对自定义 npm 源输出，
+ *   PIP_INDEX_URL 只对自定义 PyPI 源输出（机器上自己装的 pip 走它）；
+ *   预设用户不输出这三个，公网用户的环境变量除 UV_INDEX_URL 改名外不变。
+ * 纯函数：getAppEnv() 每次 spawn 都会执行，不在这里读文件或设置。
+ */
+export function buildMirrorEnv(mirror: MirrorConfig): Record<string, string> {
+  const env: Record<string, string> = {
+    NPM_CONFIG_REGISTRY: ensureTrailingSlash(mirror.npmRegistry),
+    UV_DEFAULT_INDEX: mirror.uvIndexUrl,
+  };
+
+  if (mirror.customFields.includes("npmRegistry")) {
+    env.NPM_CONFIG_FETCH_RETRIES = "1";
+    env.COREPACK_NPM_REGISTRY = env.NPM_CONFIG_REGISTRY;
+  }
+  if (mirror.customFields.includes("pypiIndexUrl")) {
+    env.PIP_INDEX_URL = mirror.uvIndexUrl;
+  }
+  if (mirror.pythonInstallMirror) {
+    env.UV_PYTHON_INSTALL_MIRROR = mirror.pythonInstallMirror;
+  }
+  if (mirror.caCertFile) {
+    env.NODE_EXTRA_CA_CERTS = mirror.caCertFile;
+  }
+  // UV_NATIVE_TLS 只在 nativeTls 为真时输出；显式 false 与未配置都视为关
+  if (mirror.nativeTls) {
+    env.UV_NATIVE_TLS = "1";
+  }
+  if (mirror.insecureHosts && mirror.insecureHosts.length > 0) {
+    // uv 用空格分隔这个环境变量里的多个主机；逗号连接会被当成端口的一部分
+    // 而拒绝启动（invalid port for --trusted-host）
+    env.UV_INSECURE_HOST = mirror.insecureHosts.join(" ");
+  }
+
+  return env;
+}
+
+/** 当前生效镜像配置的环境变量：getAppEnv 与终端合并共用同一输出。 */
+export function getMirrorEnv(): Record<string, string> {
+  return buildMirrorEnv(getMirrorConfig());
 }
 
 // ==================== System PATH ====================
@@ -360,7 +456,7 @@ export function getAppEnv(opts?: GetAppEnvOptions): Record<string, string> {
     NODE_ENV: process.env.NODE_ENV || "production",
     NPM_CONFIG_CACHE: npmCacheDir,
     NPM_CONFIG_PREFIX: appDataDir,
-    NPM_CONFIG_REGISTRY: mirror.npmRegistry,
+    ...buildMirrorEnv(mirror),
     NPM_CONFIG_USERCONFIG: path.join(appDataDir, ".npmrc"),
     NO_UPDATE_NOTIFIER: "true",
     PNPM_HOME: pnpmHome,
@@ -371,7 +467,6 @@ export function getAppEnv(opts?: GetAppEnvOptions): Record<string, string> {
     UV_TOOL_BIN_DIR: uvToolBinDir,
     UV_CACHE_DIR: path.join(uvDataDir, "cache"),
     UV_PYTHON_INSTALL_DIR: path.join(uvDataDir, "python"),
-    UV_INDEX_URL: mirror.uvIndexUrl,
     UV_NO_INSTALL: "1",
     HOME: process.env.HOME || process.env.USERPROFILE,
     USER: process.env.USER || process.env.USERNAME,
