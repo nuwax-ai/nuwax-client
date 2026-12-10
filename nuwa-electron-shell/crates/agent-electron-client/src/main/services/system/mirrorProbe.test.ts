@@ -12,10 +12,11 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi, type Mock } 
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as https from "node:https";
+import * as net from "node:net";
 import * as path from "node:path";
 import * as tls from "node:tls";
 import log from "electron-log";
-import type { MirrorSource } from "@shared/types/electron";
+import type { MirrorProbeStatus, MirrorSource } from "@shared/types/electron";
 import type { ResolvedMirror } from "./mirrorConfig";
 import {
   classifyProbe,
@@ -106,7 +107,7 @@ function buildResolved(init: ResolvedMirrorInit): ResolvedMirror {
 // ==================== 临时服务（只在 127.0.0.1 临时端口上） ====================
 
 const servers: http.Server[] = [];
-const serverSockets = new Set<http.Socket>();
+const serverSockets = new Set<net.Socket>();
 
 function trackServer(server: http.Server): void {
   servers.push(server);
@@ -488,7 +489,7 @@ describe("requestOnce", () => {
     const actual = await vi.importActual<typeof import("node:https")>("node:https");
     const requestMock = https.request as unknown as Mock;
     let capturedOptions: https.RequestOptions | undefined;
-    requestMock.mockImplementation(((requestUrl: string, options?: https.RequestOptions) => {
+    requestMock.mockImplementation(((requestUrl: string, options: https.RequestOptions) => {
       capturedOptions = options;
       return actual.request(requestUrl, options);
     }) as unknown as typeof https.request);
@@ -573,7 +574,10 @@ describe("runMirrorProbe", () => {
       `[Mirrors] npm registry http://***@${authority}/repository/npm-public/ ` +
         `(source: file): needs login (HTTP 401; probe sends no credentials)`,
     );
-    for (const call of [...log.warn.mock.calls, ...log.info.mock.calls]) {
+    for (const call of [
+      ...vi.mocked(log.warn).mock.calls,
+      ...vi.mocked(log.info).mock.calls,
+    ]) {
       expect(String(call[0])).not.toContain("secret");
     }
     // 结果保存下来供 getLastMirrorProbe 用

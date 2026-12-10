@@ -504,7 +504,7 @@ describe("applyMirrorConfig", () => {
         "python=-, ca=-, nativeTls=false, insecureHosts=0",
       ),
     );
-    for (const call of log.info.mock.calls) {
+    for (const call of vi.mocked(log.info).mock.calls) {
       expect(String(call[0])).not.toContain("secret");
     }
     expect(log.warn).not.toHaveBeenCalled();
