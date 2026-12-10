@@ -320,5 +320,68 @@ describe('logRedact', () => {
       // 没有凭据的值不走清洗替换路径：逐字节原样返回（含夹控制字符的）
       expect(redactUrlCredentials('ht\ntp://host/x/')).toBe('ht\ntp://host/x/');
     });
+
+    // 与 URL 解析器一致的脱敏结果（评审修复回归表）：凭据是 authority 里最后一个
+    // @ 之前的全部内容；斜杠个数与种类、scheme 大小写、首部空白逐字节保留；
+    // 反斜杠在源码里双写，\t \n 是真实控制字符（URL 解析器会忽略它们）
+    const parserAlignedTable: Array<[string, string]> = [
+      ['https://user:prefix@secret@host/simple', 'https://***@host/simple'],
+      ['https:////user:secret@host/simple', 'https:////***@host/simple'],
+      ['https:///user:secret@host/simple', 'https:///***@host/simple'],
+      ['https:/user:secret@host/simple', 'https:/***@host/simple'],
+      ['https:user:secret@host/simple', 'https:***@host/simple'],
+      ['HTTPS://user:secret@host/simple', 'HTTPS://***@host/simple'],
+      ['https:\\\\user:secret@host\\simple', 'https:\\\\***@host\\simple'],
+      ['  https:///user:secret@host/x', '  https:///***@host/x'],
+      ['https://user@@host/x', 'https://***@host/x'],
+      // 凭据内夹控制字符：夹在 authority 内的 tab 行首正则能锚到，scheme 内的
+      // 换行走清洗兜底
+      ['https://us\ter:se\tcret@host/x', 'https://***@host/x'],
+      ['ht\ntp://us\ter:se\tcret@host/x', 'http://***@host/x'],
+      // path / query / fragment 里的 @ 不是凭据分隔符
+      ['https://host/p@x', 'https://host/p@x'],
+      ['https://host/?a=1@2#x@y', 'https://host/?a=1@2#x@y'],
+      // 最后一个 @ 前没有内容：没有可泄露的东西，原样返回
+      ['https://@host/x', 'https://@host/x'],
+      // 非特殊协议、没有斜杠分隔符：mailto 的 @ 不是凭据分隔符
+      ['mailto:user@example.com', 'mailto:user@example.com'],
+    ];
+
+    it.each(parserAlignedTable)(
+      'should redact credentials like the URL parser does: %s',
+      (input, expected) => {
+        expect(redactUrlCredentials(input)).toBe(expected);
+      },
+    );
+
+    // 与解析器对账（防以后再走偏）：脱敏结果再交给 new URL() 时密码必须为空、
+    // 用户名只能是空或 ***，host/pathname/search/hash 与原值解析结果相同，原值
+    // 解析出的用户名、密码不得出现在输出里
+    const parserCrossCheckInputs: string[] = [
+      ...parserAlignedTable.slice(0, 11).map(([input]) => input),
+      'http://user:p@ss:word@host:8081/a/b?c=d#e',
+      'https://%75ser:p%40ss@host/x',
+      'https://user:secret@[::1]:8443/x',
+      ' https://user:secret@host/x ',
+      'ftp://user:secret@host/x/',
+    ];
+
+    it.each(parserCrossCheckInputs)(
+      'should stay in lockstep with the URL parser for %s',
+      (input) => {
+        // 输入本身必须能被解析器解析（用例写错时这条断言先失败）
+        const before = new URL(input);
+        const output = redactUrlCredentials(input);
+        const after = new URL(output);
+        expect(after.password).toBe('');
+        expect(['', '***']).toContain(after.username);
+        expect(after.host).toBe(before.host);
+        expect(after.pathname).toBe(before.pathname);
+        expect(after.search).toBe(before.search);
+        expect(after.hash).toBe(before.hash);
+        if (before.username !== '') expect(output).not.toContain(before.username);
+        if (before.password !== '') expect(output).not.toContain(before.password);
+      },
+    );
   });
 });

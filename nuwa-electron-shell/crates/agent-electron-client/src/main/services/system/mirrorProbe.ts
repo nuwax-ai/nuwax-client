@@ -210,7 +210,6 @@ export function requestOnce(
   options: { ca?: Buffer; timeoutMs: number },
 ): Promise<ProbeOutcome> {
   return new Promise<ProbeOutcome>((resolve) => {
-    const isHttps = url.startsWith("https://");
     let settled = false;
     let totalTimer: NodeJS.Timeout | undefined;
     let req: http.ClientRequest;
@@ -229,6 +228,8 @@ export function requestOnce(
     };
 
     try {
+      // 协议以 URL 解析器为准、不按前缀（与校验同口径）：大写 HTTPS:// 交给 http.request 会抛 ERR_INVALID_PROTOCOL，把合法的 HTTPS 镜像误报成不可达
+      const isHttps = new URL(url).protocol === "https:";
       req = isHttps
         ? https.request(
             url,
@@ -240,7 +241,7 @@ export function requestOnce(
           )
         : http.request(url, {});
     } catch (error) {
-      // 同步异常（URL 过不了 http.request）：按不可达收场，不让单个地址的异常打断整轮检测
+      // 同步异常（URL 过不了解析或 http.request）：按不可达收场，不让单个地址的异常打断整轮检测
       resolve({
         kind: "unreachable",
         code: (error as NodeJS.ErrnoException)?.code ?? "UNKNOWN",

@@ -439,6 +439,24 @@ describe("requestOnce", () => {
     expect(outcome).toEqual({ kind: "unreachable", code: "ECONNREFUSED" });
   });
 
+  it("sends an uppercase-scheme HTTPS url through https.request, not http", async () => {
+    // 校验原样保留大写 HTTPS://：协议判断以 URL 解析器为准，前缀判断会把它交给
+    // http.request 抛 ERR_INVALID_PROTOCOL，合法的 HTTPS 镜像被误报成不可达
+    const holder = http.createServer();
+    const port = await new Promise<number>((resolve) => {
+      holder.listen(0, "127.0.0.1", () => {
+        resolve((holder.address() as { port: number }).port);
+      });
+    });
+    await new Promise<void>((done) => holder.close(() => done()));
+    const outcome = await requestOnce(`HTTPS://127.0.0.1:${port}/`, {
+      timeoutMs: 2000,
+    });
+    expect(outcome).toEqual({ kind: "unreachable", code: "ECONNREFUSED" });
+    expect(https.request).toHaveBeenCalledTimes(1);
+    expect(http.request).not.toHaveBeenCalled();
+  });
+
   it("sends the Basic auth header when the url carries credentials", async () => {
     // 地址里带账号密码：Node 对字符串 URL 自己解析并带上 Basic 认证头
     let authHeader: string | undefined;

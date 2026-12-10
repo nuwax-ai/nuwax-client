@@ -223,6 +223,32 @@ describe("validateMirrorSettings", () => {
     expect(result.problems).toEqual(["insecureHosts: ignored (bad host)"]);
   });
 
+  it("drops insecureHosts entries whose port exceeds 65535", async () => {
+    const { validateMirrorSettings } = await import("./mirrorConfig");
+    const result = validateMirrorSettings({
+      insecureHosts: [
+        "nexus.partner.internal:65535",
+        "nexus.partner.internal:99999",
+        "nexus.partner.internal:65536",
+      ],
+    });
+    // 越界端口随包 uv 在参数解析阶段就拒掉（一个笔误会让所有 uv 命令起不来）：
+    // 按不合法项处理，同一数组里其余合法项照常生效
+    expect(result.values.insecureHosts).toEqual(["nexus.partner.internal:65535"]);
+    expect(result.problems).toEqual([
+      "insecureHosts: ignored (nexus.partner.internal:99999)",
+      "insecureHosts: ignored (nexus.partner.internal:65536)",
+    ]);
+  });
+
+  it("keeps insecureHosts port 0 (bundled uv accepts it)", async () => {
+    const { validateMirrorSettings } = await import("./mirrorConfig");
+    expect(
+      validateMirrorSettings({ insecureHosts: ["nexus.partner.internal:0"] })
+        .values.insecureHosts,
+    ).toEqual(["nexus.partner.internal:0"]);
+  });
+
   it("does not output empty insecureHosts", async () => {
     const { validateMirrorSettings } = await import("./mirrorConfig");
     const result = validateMirrorSettings({ insecureHosts: [] });
@@ -286,6 +312,18 @@ describe("resolveMirrorConfig: env layer", () => {
     });
     expect(resolved.settings.insecureHosts).toEqual(["a.host", "b.host:8443"]);
     expect(resolved.sources.insecureHosts).toBe("env");
+  });
+
+  it("drops env insecureHosts entries whose port exceeds 65535", async () => {
+    const { resolveMirrorConfig } = await import("./mirrorConfig");
+    const resolved = resolveMirrorConfig({
+      env: { NUWAX_INSECURE_HOSTS: "a.host:1,b.host:99999" },
+    });
+    expect(resolved.settings.insecureHosts).toEqual(["a.host:1"]);
+    expect(resolved.sources.insecureHosts).toBe("env");
+    expect(resolved.problems).toEqual([
+      "insecureHosts: ignored (b.host:99999) from env",
+    ]);
   });
 
   it("strips whitespace around env-layer addresses like the URL parser", async () => {
@@ -633,6 +671,29 @@ describe("applyMirrorConfig", () => {
       "http://***@nexus.partner.internal:8081/repository/npm-public/",
     );
     expect(summary.pypiIndexUrl).toBe("https://***@host/simple");
+    expect(JSON.stringify(summary)).not.toContain("secret");
+  });
+
+  it("keeps an @-carrying password out of the effective log and the summary", async () => {
+    // 密码里带未编码的 @（user:prefix@secret@host）：凭据段是 authority 里最后
+    // 一个 @ 之前的全部内容。校验不去凭据（存原地址），生效日志与 mirror:get
+    // 的摘要（summarizeMirror）都不得带出账号密码
+    const { resolveMirrorConfig, applyMirrorConfig, summarizeMirror } =
+      await import("./mirrorConfig");
+    const log = (await import("electron-log")).default;
+    const raw = "https://user:prefix@secret@host/repository/npm-public/";
+    const resolved = applyMirrorConfig(
+      resolveMirrorConfig({ file: { npmRegistry: raw } }),
+    );
+    // 存下来的值是原地址（npm 地址只补末尾斜杠，这里本来就有）
+    expect(resolved.settings.npmRegistry).toBe(raw);
+    for (const call of vi.mocked(log.info).mock.calls) {
+      expect(String(call[0])).not.toContain("prefix");
+      expect(String(call[0])).not.toContain("secret");
+    }
+    const summary = summarizeMirror(resolved);
+    expect(summary.npmRegistry).toBe("https://***@host/repository/npm-public/");
+    expect(JSON.stringify(summary)).not.toContain("prefix");
     expect(JSON.stringify(summary)).not.toContain("secret");
   });
 

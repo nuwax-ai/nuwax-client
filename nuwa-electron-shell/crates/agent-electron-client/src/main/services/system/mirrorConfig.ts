@@ -61,9 +61,24 @@ const MIRROR_FIELDS: readonly MirrorField[] = [
   "insecureHosts",
 ];
 
-/** 主机名（可带端口）或 IPv6 字面量。 */
+/**
+ * 主机名（可带端口）或 IPv6 字面量；端口形态为 1-5 位数字，数值上限（≤65535）
+ * 由 isValidInsecureHost 另行核对：随包 uv 在参数解析阶段就拒掉越界端口
+ * （invalid value … for '--allow-insecure-host': invalid port for --trusted-host），
+ * insecureHosts 里一个笔误会让所有 uv 命令起不来、阻断 Python 包管理。
+ */
 const HOST_PATTERN =
   /^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/;
+
+/**
+ * insecureHosts 单项的完整校验：HOST_PATTERN 定形态之外，端口的数值不能超过
+ * 65535（来由见 HOST_PATTERN 的说明）；端口 0 随包 uv 接受，合法。
+ */
+function isValidInsecureHost(host: string): boolean {
+  if (!HOST_PATTERN.test(host)) return false;
+  const port = /:(\d{1,5})$/.exec(host)?.[1];
+  return port === undefined || Number(port) <= 65535;
+}
 
 /** 环境变量布尔值（不分大小写）。空串在进到这里之前已按「未设置」跳过。 */
 const ENV_TRUE = new Set(["1", "true", "yes", "on"]);
@@ -189,7 +204,7 @@ export function validateMirrorSettings(
       const seen = new Set<string>();
       const hosts: string[] = [];
       for (const host of insecureHosts) {
-        if (!HOST_PATTERN.test(host)) {
+        if (!isValidInsecureHost(host)) {
           problems.push(problemLine("insecureHosts", host));
           continue;
         }

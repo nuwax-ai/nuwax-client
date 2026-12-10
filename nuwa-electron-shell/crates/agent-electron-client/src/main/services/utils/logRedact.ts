@@ -121,31 +121,76 @@ export function redactStringForLog(s: string): string {
 }
 
 /**
- * 地址脱敏：把 `scheme://用户:密码@主机` 里的整段凭据换成 `***`。
+ * 地址脱敏：把 `scheme:<斜杠*><凭据>@主机` 里的整段凭据换成 `***`。
  *
  * 与上方其他脱敏不同，这里是纯函数且无条件执行——镜像源规格要求地址里的账号密码
- * 一律不进日志（也不受 LOG_FULL_SECRETS 影响）；不匹配 `scheme://凭据@` 形态的
- * 字符串原样返回。协议部分收任意 scheme（含被校验拒掉的 ftp:// 等），否则非法
- * 地址带出的凭据会顺着问题行进日志。行首可能有空白（问题行里是校验前的原值）：
- * scheme 之前的部分原样保留，锚点不吃掉空白，否则带首部空白的值会漏脱敏。
- * 行首正则匹配不到、但按 URL 解析器同规则清洗（去控制字符）后能匹配的值也脱敏
- * （scheme 内夹 `\t` `\n` `\r` 的值——日志会被打包上传排查，问题行不能带出密码，
- * 即使是对抗性输入）；清洗后仍匹配不到的原样返回入参，普通输入行为逐字节不变。
+ * 一律不进日志（也不受 LOG_FULL_SECRETS 影响）；匹配不到该形态的字符串原样返回。
+ *
+ * 凭据的定位与 URL 解析器一致：scheme 后连续的 `/` 或 `\`（零个或多个）之后是
+ * authority，authority 到第一个 `/`、`\`、`?`、`#` 或串尾为止；authority 里
+ * 最后一个 `@` 之前的全部内容是凭据（解析器以最后一个 `@` 分隔凭据与主机，
+ * 密码里未编码的 `@` 也属于凭据），整段换成 `***`、`@` 本身保留；最后一个
+ * `@` 前没有内容（`https://@host/`）就不动：没有可泄露的内容。scheme 之前的
+ * 部分（含首部空白：问题行里是校验前的原值）、斜杠的个数与种类和其余字符
+ * 逐字节保留。
+ *
+ * scheme 是否放宽：scheme 后至少有一个 `/` 或 `\` 时分隔符明确、scheme 不限
+ * （含被校验拒掉的 ftp:// 等，否则非法地址带出的凭据会顺着问题行进日志）；
+ * 一个都没有时，按解析器的规则只有 http、https、ws、wss、ftp 把 `scheme:`
+ * 后的内容当 authority；其余协议（如 mailto）的 `@` 不是凭据分隔符，不动。
+ *
+ * 行首匹配不到、但按 URL 解析器同规则清洗（去首尾的 C0 控制字符与空格、去串内
+ * 任何位置的 \t \n \r）后能匹配的值也脱敏（scheme 内夹 `\t` `\n` `\r` 的值——
+ * 日志会被打包上传排查，问题行不能带出密码，即使是对抗性输入）；清洗后仍匹配
+ * 不到的原样返回入参，普通输入行为逐字节不变。
  */
 
-/** `scheme://凭据@` 的行首匹配（scheme 前允许空白：问题行里是校验前的原值）。 */
-const URL_CREDENTIALS_PATTERN =
-  /^([\s\u0000-\u001f]*)([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^@/]+)@/;
+/** 行首的 scheme 与冒号（scheme 前允许空白：问题行里是校验前的原值）。 */
+const SCHEME_START_PATTERN = /^([\s\u0000-\u001f]*)([a-zA-Z][a-zA-Z0-9+.-]*):/;
+
+/**
+ * 没有斜杠分隔符时按 authority 处理的协议（不分大小写）。file 按解析器的规则
+ * 走的是路径、没有凭据，这里一并列进来：这种写法多脱敏无害，少脱敏不行。
+ */
+const SPECIAL_SCHEMES = new Set(["http", "https", "ws", "wss", "ftp", "file"]);
+
+/**
+ * 在 s 的行首定位凭据段并整段换成 `***`；定位不到返回 null。规则见
+ * redactUrlCredentials 的说明。
+ */
+function redactCredentialedAuthority(s: string): string | null {
+  const match = SCHEME_START_PATTERN.exec(s);
+  if (!match) return null;
+  const authorityStart = match[0].length;
+  let start = authorityStart;
+  while (start < s.length && (s[start] === "/" || s[start] === "\\")) start += 1;
+  const hasSlash = start > authorityStart;
+  if (!hasSlash && !SPECIAL_SCHEMES.has(match[2].toLowerCase())) {
+    return null;
+  }
+  let end = s.length;
+  for (let i = start; i < s.length; i += 1) {
+    const ch = s[i];
+    if (ch === "/" || ch === "\\" || ch === "?" || ch === "#") {
+      end = i;
+      break;
+    }
+  }
+  const at = s.slice(start, end).lastIndexOf("@");
+  if (at <= 0) return null; // 没有 @，或最后一个 @ 紧贴 authority 起点（无可泄露内容）
+  return `${s.slice(0, start)}***${s.slice(start + at, end)}${s.slice(end)}`;
+}
 
 export function redactUrlCredentials(url: string): string {
   if (typeof url !== "string") return String(url);
-  const redacted = url.replace(URL_CREDENTIALS_PATTERN, "$1$2***@");
-  if (redacted !== url) return redacted;
-  // 兜底：scheme 内部夹控制字符的值（如 "ht\ntp\nz://…"）行首正则匹配不到；
-  // 按 URL 解析器同样的规则清洗一份副本（去开头的空白与 C0、去串内 \t \n \r）
-  // 再匹配，凭据也换掉
-  const cleaned = url.replace(/^[\s\u0000-\u001f]+/, "").replace(/[\t\n\r]/g, "");
-  return URL_CREDENTIALS_PATTERN.test(cleaned)
-    ? cleaned.replace(URL_CREDENTIALS_PATTERN, "$1$2***@")
-    : url;
+  const redacted = redactCredentialedAuthority(url);
+  if (redacted !== null) return redacted;
+  // 兜底：scheme 内夹控制字符的值（如 "ht\ntp\nz://…"）行首匹配不到；按 URL
+  // 解析器同样的规则清洗一份副本（去首尾的空白与 C0、去串内 \t \n \r）再匹配，
+  // 凭据也换掉；仍匹配不到的原样返回入参
+  const cleaned = url
+    .replace(/[\t\n\r]/g, "")
+    .replace(/^[\u0000- ]+/, "")
+    .replace(/[\u0000- ]+$/, "");
+  return redactCredentialedAuthority(cleaned) ?? url;
 }
