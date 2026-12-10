@@ -562,6 +562,7 @@ export const I18N_KEYS = {
   ContextMenu: {
     PASTE_AS_TEXT: "Claw.ContextMenu.pasteAsText",
     FORCE_RELOAD: "Claw.ContextMenu.forceReload",
+    OPEN_IN_SYSTEM_BROWSER: "Claw.ContextMenu.openInSystemBrowser",
   },
   NativeMenu: {
     ABOUT: "Claw.NativeMenu.about",

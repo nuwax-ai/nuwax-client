@@ -53,6 +53,10 @@ export interface ContextMenuImageSaveResult {
 /** 由注册方注入的依赖：图片另存核心（含鉴权与保存对话框）。 */
 export interface ContextMenuDeps {
   normalizeCopiedUrl?: (url: string) => string;
+  /** 「使用默认浏览器打开」：交给系统浏览器（含内部 loopback → 业务域归一）。 */
+  openInSystemBrowser?: (
+    url: string,
+  ) => Promise<{ success: boolean; error?: string }>;
   saveImage: (
     opts: { url: string; filename?: string },
     frameUrl: string | undefined,
@@ -70,6 +74,7 @@ export interface ContextMenuActions {
   goForward(): void;
   reload(): void;
   forceReload(): void;
+  openExternal(url: string): void;
 }
 
 export type ContextMenuEditAction =
@@ -98,10 +103,31 @@ const EDIT_COMMANDS: Record<
 };
 
 /**
+ * 只把 http(s) 地址交给系统浏览器（openSystemWebLink 同样只放行这两种协议）；
+ * 相对地址按页面地址归一，data:/blob:/javascript: 等返回 undefined。
+ */
+function httpUrl(
+  value: string | undefined,
+  base: string | undefined,
+): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value, base || undefined);
+    return url.protocol === "http:" || url.protocol === "https:"
+      ? url.toString()
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * 按右键上下文构建菜单模板（纯函数，便于单测）：
- * - 图片：另存为… / 复制图片 / 复制图片地址；图片在链接内补「复制链接」，
- *   页面有选区补「复制」；
- * - 链接：复制链接（+ 选区时补「复制」）；
+ * - 图片：另存为… / 复制图片 / 复制图片地址；图片在链接内补「使用默认浏览器
+ *   打开」/「复制链接」，无链接但图片地址是 http(s) 时也补「使用默认浏览器
+ *   打开」，页面有选区补「复制」；
+ * - 链接：使用默认浏览器打开 / 复制链接（+ 选区时补「复制」）；系统浏览器走
+ *   注入的 openInSystemBrowser（loopback → 业务域归一），失败弹系统错误框；
  * - 可编辑：撤销/重做（canUndo/canRedo）｜剪切/复制/粘贴/删除（editFlags 守卫）｜
  *   全选；
  * - 纯选区：复制 / 全选；
@@ -134,14 +160,25 @@ export function buildContextMenuTemplate(
         click: () => actions.writeClipboard(params.srcURL),
       },
     );
-    if (params.linkURL) {
+    // 图片也能交给系统浏览器：优先打开所在链接，否则打开图片自身的 http(s)
+    // 地址；data:/blob: 等系统浏览器打不开的地址不显示该入口。
+    const imageBrowserUrl =
+      httpUrl(params.linkURL, params.frameURL) ||
+      httpUrl(params.srcURL, params.frameURL);
+    if (imageBrowserUrl) {
       items.push(
         { type: "separator" },
         {
-          label: t("Claw.ContextMenu.copyLink"),
-          click: () => actions.writeClipboard(params.linkURL),
+          label: t(I18N_KEYS.ContextMenu.OPEN_IN_SYSTEM_BROWSER),
+          click: () => actions.openExternal(imageBrowserUrl),
         },
       );
+    }
+    if (params.linkURL) {
+      items.push({
+        label: t("Claw.ContextMenu.copyLink"),
+        click: () => actions.writeClipboard(params.linkURL),
+      });
     }
     if (hasSelection) {
       items.push(
@@ -157,6 +194,16 @@ export function buildContextMenuTemplate(
 
   // —— 链接上下文 ——
   if (params.linkURL) {
+    const linkTarget = httpUrl(params.linkURL, params.frameURL);
+    if (linkTarget) {
+      items.push(
+        {
+          label: t(I18N_KEYS.ContextMenu.OPEN_IN_SYSTEM_BROWSER),
+          click: () => actions.openExternal(linkTarget),
+        },
+        { type: "separator" },
+      );
+    }
     items.push({
       label: t("Claw.ContextMenu.copyLink"),
       click: () => actions.writeClipboard(params.linkURL),
@@ -330,6 +377,26 @@ function makeActions(
         .catch((error) => log.error("[ContextMenu] saveImage failed:", error));
     },
     copyImageAt: (x, y) => wc.copyImageAt(x, y),
+    openExternal: (url) => {
+      if (!deps.openInSystemBrowser) {
+        log.warn("[ContextMenu] openInSystemBrowser not injected");
+        return;
+      }
+      void deps
+        .openInSystemBrowser(url)
+        .then((result) => {
+          // 菜单路径没有页面 UI 可提示失败（同「另存为…」），用系统错误框。
+          if (!result.success && result.error) {
+            dialog.showErrorBox(
+              t(I18N_KEYS.ContextMenu.OPEN_IN_SYSTEM_BROWSER),
+              result.error,
+            );
+          }
+        })
+        .catch((error) =>
+          log.error("[ContextMenu] openInSystemBrowser failed:", error),
+        );
+    },
     writeClipboard: (text) => clipboard.writeText(deps.normalizeCopiedUrl?.(text) ?? text),
     edit: (action) => EDIT_COMMANDS[action](wc),
     goBack: () => goNavIndex(wc, "back"),

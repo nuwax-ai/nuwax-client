@@ -31,6 +31,7 @@
   "Claw.ContextMenu.saveImageAs": "另存為…",
   "Claw.ContextMenu.copyImage": "複製圖片",
   "Claw.ContextMenu.copyImageUrl": "複製圖片網址",
+  "Claw.ContextMenu.openInSystemBrowser": "使用預設瀏覽器開啟",
   "Claw.ContextMenu.copyLink": "複製連結",
   "Claw.ContextMenu.back": "後退",
   "Claw.ContextMenu.forward": "前進",

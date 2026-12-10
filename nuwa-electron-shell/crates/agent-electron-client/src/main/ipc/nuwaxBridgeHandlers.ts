@@ -60,6 +60,7 @@ import { matchesBusinessOrigin } from "../services/auth/requestPolicy";
 import { sanitizeAuthClearDiagnostic } from "../services/auth/diagnostics";
 import { getGatewayRequestContext } from "../services/loopbackGateway/requestContext";
 import { destroyTrustedBusinessPopups, trackPopupWindow, loadPopupDocument, openOrdinaryWebLink, markDedicatedPage, isDedicatedPage, createBusinessReadingPage } from "../services/system/webviewPolicy";
+import { openSystemWebLink } from "../services/system/webLinkRouting";
 import { businessBridgeOrigins, httpOrigin } from "../services/auth/businessOrigins";
 import { publicWebUrl } from "@shared/utils/publicWebUrl";
 import { currentTicket, syncTicketFromJar, restoreTicketSession, invalidateTicketSession, clearTicketCookies,
@@ -1408,6 +1409,9 @@ export function registerNuwaxBridgeHandlers(ctx: HandlerContext): void {
   // 前端 antd 自绘右键（会话列表等）preventDefault 掉 DOM 事件，主进程
   // context-menu 不触发，天然无双重菜单。
   contextMenuService.installContextMenuService({
+    // 链接右键「使用默认浏览器打开」：单次绕过内置浏览器，交给系统浏览器；
+    // openSystemWebLink 内部做 http(s) 校验与 loopback → 业务域归一。
+    openInSystemBrowser: openSystemWebLink,
     saveImage: (opts, frameUrl, source) => {
       const trustedAtClick = isTrustedMenuSource(frameUrl, source);
       return performSaveDownload(

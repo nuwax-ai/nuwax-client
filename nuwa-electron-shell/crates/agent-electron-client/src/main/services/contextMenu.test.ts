@@ -137,6 +137,7 @@ function fakeActions(): ContextMenuActions {
     goForward: vi.fn(),
     reload: vi.fn(),
     forceReload: vi.fn(),
+    openExternal: vi.fn(),
   };
 }
 
@@ -276,7 +277,11 @@ describe("弹出与动作（经安装钩子的集成路径）", () => {
   it("图片右键 → 另存为/复制图片/复制图片地址，动作落到 guest 与注入核心", () => {
     const guest = fakeWC();
     allWebContents = [guest];
-    installContextMenuService({ saveImage: saveImageCoreMock });
+    const openInSystemBrowser = vi.fn(async () => ({ success: true }));
+    installContextMenuService({
+      saveImage: saveImageCoreMock,
+      openInSystemBrowser,
+    });
 
     guest.fire(
       "context-menu",
@@ -294,6 +299,7 @@ describe("弹出与动作（经安装钩子的集成路径）", () => {
       "Claw.ContextMenu.saveImageAs",
       "Claw.ContextMenu.copyImage",
       "Claw.ContextMenu.copyImageUrl",
+      "Claw.ContextMenu.openInSystemBrowser",
       "Claw.ContextMenu.copyLink",
       "Claw.ContextMenu.copy",
     ]);
@@ -304,6 +310,11 @@ describe("弹出与动作（经安装钩子的集成路径）", () => {
     clickItem(lastTemplate(), "Claw.ContextMenu.copyImageUrl");
     expect(writeTextSpy).toHaveBeenCalledWith(
       "https://agent.nuwax.com/api/file/a.png",
+    );
+
+    clickItem(lastTemplate(), "Claw.ContextMenu.openInSystemBrowser");
+    expect(openInSystemBrowser).toHaveBeenCalledWith(
+      "https://agent.nuwax.com/some/page",
     );
 
     clickItem(lastTemplate(), "Claw.ContextMenu.saveImageAs");
@@ -340,6 +351,31 @@ describe("弹出与动作（经安装钩子的集成路径）", () => {
     clickItem(lastTemplate(), "Claw.ContextMenu.saveImageAs");
     await new Promise((r) => setImmediate(r));
     expect(showErrorBoxSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("链接右键「使用默认浏览器打开」交给注入的系统浏览器；失败弹系统错误框", async () => {
+    const guest = fakeWC();
+    allWebContents = [guest];
+    const openInSystemBrowser = vi.fn(async () => ({
+      success: false,
+      error: "Invalid webpage URL",
+    }));
+    installContextMenuService({ saveImage: saveImageCoreMock, openInSystemBrowser });
+
+    guest.fire(
+      "context-menu",
+      params({ linkURL: "https://agent.nuwax.com/some/page" }),
+    );
+    clickItem(lastTemplate(), "Claw.ContextMenu.openInSystemBrowser");
+    expect(openInSystemBrowser).toHaveBeenCalledWith(
+      "https://agent.nuwax.com/some/page",
+    );
+    await vi.waitFor(() =>
+      expect(showErrorBoxSpy).toHaveBeenCalledWith(
+        "Claw.ContextMenu.openInSystemBrowser",
+        "Invalid webpage URL",
+      ),
+    );
   });
 
   it("兜底导航用 navigationHistory entries 真值（bug 2432：canGoBack() 在 gateway origin 恒 false 的防线）", () => {
@@ -493,7 +529,7 @@ describe("模板构建器（纯函数）", () => {
     ]);
   });
 
-  it("纯链接：仅复制链接；链接+选区补复制", () => {
+  it("纯链接：使用默认浏览器打开 / 复制链接；链接+选区补复制", () => {
     const actions = fakeActions();
     expect(
       labels(
@@ -503,7 +539,10 @@ describe("模板构建器（纯函数）", () => {
           actions,
         ),
       ),
-    ).toEqual(["Claw.ContextMenu.copyLink"]);
+    ).toEqual([
+      "Claw.ContextMenu.openInSystemBrowser",
+      "Claw.ContextMenu.copyLink",
+    ]);
 
     const template = buildContextMenuTemplate(
       params({
@@ -515,14 +554,18 @@ describe("模板构建器（纯函数）", () => {
       actions,
     );
     expect(labels(template)).toEqual([
+      "Claw.ContextMenu.openInSystemBrowser",
       "Claw.ContextMenu.copyLink",
       "Claw.ContextMenu.copy",
     ]);
     clickItem(template, "Claw.ContextMenu.copyLink");
     expect(actions.writeClipboard).toHaveBeenCalledWith("https://a.b/c");
+
+    clickItem(template, "Claw.ContextMenu.openInSystemBrowser");
+    expect(actions.openExternal).toHaveBeenCalledWith("https://a.b/c");
   });
 
-  it("图片无链接无选区：仅三项图片操作", () => {
+  it("图片无链接：三项图片操作 + 用默认浏览器打开图片地址", () => {
     const actions = fakeActions();
     const template = buildContextMenuTemplate(
       params({ mediaType: "image", srcURL: "https://a.b/i.png" }),
@@ -533,11 +576,27 @@ describe("模板构建器（纯函数）", () => {
       "Claw.ContextMenu.saveImageAs",
       "Claw.ContextMenu.copyImage",
       "Claw.ContextMenu.copyImageUrl",
+      "Claw.ContextMenu.openInSystemBrowser",
     ]);
     clickItem(template, "Claw.ContextMenu.copyImage");
     expect(actions.copyImageAt).toHaveBeenCalledWith(5, 6);
     clickItem(template, "Claw.ContextMenu.saveImageAs");
     expect(actions.saveImage).toHaveBeenCalledWith("https://a.b/i.png");
+    clickItem(template, "Claw.ContextMenu.openInSystemBrowser");
+    expect(actions.openExternal).toHaveBeenCalledWith("https://a.b/i.png");
+  });
+
+  it("图片地址系统浏览器打不开（data:/blob:）时不显示该入口", () => {
+    for (const srcURL of ["data:image/png;base64,AAAA", "blob:https://a.b/x"]) {
+      const template = buildContextMenuTemplate(
+        params({ mediaType: "image", srcURL }),
+        navNone,
+        fakeActions(),
+      );
+      expect(labels(template)).not.toContain(
+        "Claw.ContextMenu.openInSystemBrowser",
+      );
+    }
   });
 
   it("编辑动作路由全集（undo/redo/cut/copy/paste/delete/selectAll）", () => {
