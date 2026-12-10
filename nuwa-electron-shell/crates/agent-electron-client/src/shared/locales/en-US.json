@@ -31,6 +31,7 @@
   "Claw.ContextMenu.saveImageAs": "Save Image As…",
   "Claw.ContextMenu.copyImage": "Copy Image",
   "Claw.ContextMenu.copyImageUrl": "Copy Image Address",
+  "Claw.ContextMenu.openInSystemBrowser": "Open in Default Browser",
   "Claw.ContextMenu.copyLink": "Copy Link",
   "Claw.ContextMenu.back": "Back",
   "Claw.ContextMenu.forward": "Forward",
