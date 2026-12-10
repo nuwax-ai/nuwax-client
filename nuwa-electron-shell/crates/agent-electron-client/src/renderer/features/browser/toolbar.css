@@ -212,6 +212,10 @@ body[data-agent-window="true"] #toolbar :is(.tabIcon, #pageIcon) {
   margin-right: 5px;
   color: var(--muted);
 }
+#toolbar img.tabIcon {
+  object-fit: contain;
+  border-radius: 3px;
+}
 #toolbar .closeTab,
 #toolbar #closeTab {
   position: absolute;
@@ -299,6 +303,18 @@ body[data-agent-window="true"] #toolbar :is(.tabIcon, #pageIcon) {
   width: 20px;
   height: 20px;
   color: var(--muted);
+}
+#toolbar #pageFavicon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  border-radius: 4px;
+}
+/* The close button sits on the leading icon slot, so the favicon yields to it. */
+#pageIdentity:hover #pageFavicon,
+#pageIdentity:focus-within #pageFavicon {
+  opacity: 0;
 }
 #title {
   font-size: 13px;

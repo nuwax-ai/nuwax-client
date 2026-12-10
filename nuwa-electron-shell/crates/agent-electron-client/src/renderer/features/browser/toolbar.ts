@@ -46,6 +46,12 @@ function render(state: BrowserState) {
   element("maximizeIcon").toggleAttribute("hidden", restored);
   element("restoreIcon").toggleAttribute("hidden", !restored);
   element("title").textContent = state.title;
+  const activeTab = state.tabs?.find((tab) => tab.id === state.activeTabId);
+  const favicon = element<HTMLImageElement>("pageFavicon");
+  const icon = activeTab?.icon ?? null;
+  favicon.hidden = !icon;
+  element("pageIcon").hidden = !!icon;
+  if (icon) favicon.src = icon;
   element("domain").textContent = state.domain;
   element("domain").hidden = state.initialLoading;
   element("location").setAttribute("aria-expanded", String(state.addressOpen));

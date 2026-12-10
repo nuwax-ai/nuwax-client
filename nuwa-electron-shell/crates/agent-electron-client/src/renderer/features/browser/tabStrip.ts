@@ -29,11 +29,17 @@ export function createTabStrip(run: (command: BrowserCommand) => void) {
           select.addEventListener("click", () => run({ type: "tab-activate", id: tab.id }));
           const title = document.createElement("span");
           title.className = "tabTitle";
+          const favicon = document.createElement("img");
+          favicon.className = "tabIcon tabFavicon";
+          favicon.alt = "";
+          favicon.hidden = true;
           const icon = document.getElementById("pageIcon")!.cloneNode(true) as SVGElement;
           icon.removeAttribute("id");
-          icon.classList.add("tabIcon");
+          // The template icon may be hidden while the active page has a favicon.
+          icon.removeAttribute("hidden");
+          icon.classList.add("tabIcon", "tabGlyph");
           icon.setAttribute("aria-hidden", "true");
-          select.append(icon, title);
+          select.append(favicon, icon, title);
           const close = document.createElement("button");
           close.className = "closeTab";
           close.append(document.getElementById("closeTab")!.firstElementChild!.cloneNode(true));
@@ -42,6 +48,16 @@ export function createTabStrip(run: (command: BrowserCommand) => void) {
           inactive.set(tab.id, node);
         }
         node.querySelector(".tabTitle")!.textContent = tab.title;
+        const favicon = node.querySelector<HTMLImageElement>(".tabFavicon")!;
+        const glyph = node.querySelector<SVGElement>(".tabGlyph")!;
+        if (tab.icon) {
+          if (favicon.getAttribute("src") !== tab.icon) favicon.src = tab.icon;
+          favicon.hidden = false;
+          glyph.hidden = true;
+        } else {
+          favicon.hidden = true;
+          glyph.hidden = false;
+        }
         const select = node.querySelector(".selectTab")!;
         select.setAttribute("aria-label", tab.title);
         select.setAttribute("title", tab.title);
