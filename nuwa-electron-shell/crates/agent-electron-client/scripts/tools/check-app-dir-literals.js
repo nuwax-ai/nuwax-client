@@ -33,12 +33,6 @@ const ALLOWED = [
     relPath: 'src/main/main.ts',
     requiredGuard: 'setAppUserModelId',
   },
-  {
-    // WebAuthn keychain access group：以发布团队 ID 为前缀、且必须与签名
-    // keychain-access-groups entitlement 逐字一致；不是应用数据目录——正则误伤豁免
-    relPath: 'src/main/services/webauthn.ts',
-    requiredGuard: 'WEBAUTHN_KEYCHAIN_ACCESS_GROUP',
-  },
 ];
 
 /**
