@@ -12,6 +12,11 @@
     <key>com.apple.security.cs.disable-library-validation</key>
     <true/>
 
+    <!-- 不要加 keychain-access-groups 等「受限 entitlement」：Developer ID 分发的包没有内嵌
+         provisioning profile，带它的可执行文件会被 macOS 在启动时直接拒绝执行，整个 App
+         打不开（v3.4.0-beta.6 即此故障）。确需使用时必须同时接入 build.mac.provisioningProfile，
+         并同步更新 tests/scripts/mac-entitlements.test.ts。 -->
+
     <!-- 网络访问 (后端 API、Agent 通信) -->
     <key>com.apple.security.network.client</key>
     <true/>
