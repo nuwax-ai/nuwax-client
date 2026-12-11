@@ -181,6 +181,7 @@ jobs:
 
       - name: Ensure awscli v2 (for S3)
         run: |
+          echo "AWS_CONFIG_FILE=${RUNNER_TEMP}/release-sync-aws-config" >> "$GITHUB_ENV"
           if aws --version 2>/dev/null; then
             echo "AWS CLI already installed"
           else
@@ -190,6 +191,7 @@ jobs:
             sudo /tmp/aws/install --bin-dir /usr/local/bin
           fi
           aws --version
+          python3 scripts/s3_proxy_signing_test.py
 
       - name: Install ossutil v2 (for latest.json)
         run: |
@@ -209,6 +211,12 @@ jobs:
           aws configure set default.region "$S3_REGION"
           aws configure set default.s3.addressing_style path
           aws configure set endpoint_url "$S3_ENDPOINT"
+          # JP proxy rewrites Host upstream. Scope this plugin to this job only.
+          cat >> "$AWS_CONFIG_FILE" <<EOF
+          [plugins]
+          cli_legacy_plugin_path = ${GITHUB_WORKSPACE}/scripts
+          s3_proxy_signing = s3_proxy_signing
+          EOF
 
       - name: Download all release assets
         env:
