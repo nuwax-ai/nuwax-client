@@ -87,7 +87,7 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     env:
-      S3_ENDPOINT: "https://s3.nuwax.com:9443"
+      S3_ENDPOINT: "https://s3jp.nuwax.com"
       S3_REGION: "us-east-1"
       S3_BUCKET: "nuwaclaw"
       S3_CDN_BASE: "https://s3.nuwax.com:9443/nuwaclaw"
