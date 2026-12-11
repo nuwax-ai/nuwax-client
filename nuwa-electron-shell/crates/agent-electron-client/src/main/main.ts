@@ -78,7 +78,6 @@ import { migrateDataDir, migrateSettingsPaths } from "./bootstrap/migrate";
 import { configureCommercialAppIdentity } from "./bootstrap/appIdentity";
 import { getDeviceId, logSystemInfo } from "./services/system/deviceId";
 import { initWebviewPolicy, configureSharedWebview } from "./services/system/webviewPolicy";
-import { configurePlatformWebAuthn, registerWebAuthnAccountSelection } from "./services/webauthn";
 import { stopAllEngines } from "./services/engines/engineManager";
 import { processRegistry } from "./services/system/processRegistry";
 import { APP_DATA_DIR_NAME, IS_DEV_PROFILE, COMMERCIAL_PROFILE_NAME } from "@shared/constants";
@@ -849,10 +848,6 @@ app.whenReady().then(async () => {
 
   log.info("App ready");
   logSystemInfo();
-
-  // 必须在任何页面发起 WebAuthn 请求前启用，否则内置浏览器里的 passkey 流程只会挂起。
-  configurePlatformWebAuthn();
-  registerWebAuthnAccountSelection();
 
   // 在首个窗口导航前安装；开发 CORS 与商业防嵌入兼容共用监听器，避免相互覆盖。
   initFrameEmbeddingPolicy({

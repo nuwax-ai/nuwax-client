@@ -12,13 +12,10 @@
     <key>com.apple.security.cs.disable-library-validation</key>
     <true/>
 
-    <!-- WebAuthn 平台认证器：Touch ID 凭据存入钥匙串。
-         值必须与 src/main/services/webauthn.ts 的 WEBAUTHN_KEYCHAIN_ACCESS_GROUP
-         逐字一致，前缀为签名团队 ID；不一致时 Chromium 只记日志、认证器不可用。 -->
-    <key>keychain-access-groups</key>
-    <array>
-      <string>89GQ2RJVW7.com.nuwax-ai.nuwax.webauthn</string>
-    </array>
+    <!-- 不要加 keychain-access-groups 等「受限 entitlement」：Developer ID 分发的包没有内嵌
+         provisioning profile，带它的可执行文件会被 macOS 在启动时直接拒绝执行，整个 App
+         打不开（v3.4.0-beta.6 即此故障）。确需使用时必须同时接入 build.mac.provisioningProfile，
+         并同步更新 tests/scripts/mac-entitlements.test.ts。 -->
 
     <!-- 网络访问 (后端 API、Agent 通信) -->
     <key>com.apple.security.network.client</key>
