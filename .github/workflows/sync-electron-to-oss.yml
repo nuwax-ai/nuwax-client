@@ -88,7 +88,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       S3_ENDPOINT: "https://s3jp.nuwax.com"
-      AWS_CONFIG_FILE: "${{ runner.temp }}/release-sync-aws-config"
       S3_REGION: "us-east-1"
       S3_BUCKET: "nuwaclaw"
       S3_CDN_BASE: "https://s3.nuwax.com:9443/nuwaclaw"
@@ -182,6 +181,7 @@ jobs:
 
       - name: Ensure awscli v2 (for S3)
         run: |
+          echo "AWS_CONFIG_FILE=${RUNNER_TEMP}/release-sync-aws-config" >> "$GITHUB_ENV"
           if aws --version 2>/dev/null; then
             echo "AWS CLI already installed"
           else
