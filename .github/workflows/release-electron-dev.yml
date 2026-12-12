@@ -682,6 +682,8 @@ jobs:
         timeout-minutes: 45
         env:
           TARGET_ARCH: ${{ matrix.arch }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_MAC_PASSKEY_PROFILE: ${{ secrets.APPLE_MAC_PASSKEY_PROFILE }}
         run: node scripts/release-mac-notarization.mjs --arch "$TARGET_ARCH" --phase notarize
 
       - name: Package notarized macOS app

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as core from './client/core.mjs';
 import { verifyUpdaterApp } from './prepare-release-updater.mjs';
 import { createDmgEnvironment } from './mac-dmg.mjs';
+import { macPasskeySigningEnv, signMacPasskeyBundle } from './mac-passkey-signing.mjs';
 
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -49,8 +50,9 @@ function authArguments(auth) {
   return ['--key', auth.key, '--key-id', auth.keyId, '--issuer', auth.issuer];
 }
 
-export async function notarizeSignedApp({ app, stateFile, auth, tools = { ...core, log: console.log }, wait = sleep, maxPolls = 60 }) {
+export async function notarizeSignedApp({ app, stateFile, auth, passkeySigning, tools = { ...core, log: console.log }, wait = sleep, maxPolls = 60 }) {
   verifyUpdaterApp(app);
+  if (passkeySigning) signMacPasskeyBundle(app, passkeySigning, { allowSigning: !fs.existsSync(stateFile) });
   const identity = await signature(app, tools);
   const authorization = authArguments(auth);
   let state;
@@ -151,7 +153,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const arch = option('--arch', process.arch);
     const files = macAppPaths(client, arch);
     const phase = option('--phase', 'notarize');
-    if (phase === 'notarize') await notarizeSignedApp({ ...files, auth: {
+    if (phase === 'notarize') await notarizeSignedApp({ ...files, passkeySigning: macPasskeySigningEnv(), auth: {
       key: process.env.APPLE_API_KEY, keyId: process.env.APPLE_API_KEY_ID, issuer: process.env.APPLE_ISSUER_ID,
     } });
     else if (phase === 'package') await packageNotarizedApp({ client, arch, app: files.app });

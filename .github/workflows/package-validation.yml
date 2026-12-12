@@ -183,6 +183,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_MAC_PASSKEY_PROFILE: ${{ runner.os == 'macOS' && secrets.APPLE_MAC_PASSKEY_PROFILE || '' }}
           NUWAX_RELEASE_CHANNEL: beta
         run: node scripts/package-validation.mjs build
       - name: Upload validation packages and context only
