@@ -184,13 +184,13 @@ describe("browser toolbar favicon", () => {
     const icon = "data:image/png;base64,iVBORw0K";
     f.update({ tabs: [{ id: 12, title: "Document", loading: false, icon }] });
     expect(f.elements.get("pageFavicon")!.hidden).toBe(false);
-    expect(f.elements.get("pageIcon")!.hidden).toBe(true);
+    expect(f.elements.get("pageIcon")!.toggleAttribute).toHaveBeenLastCalledWith("hidden", true);
     expect(
       (f.elements.get("pageFavicon") as unknown as { src: string }).src,
     ).toBe(icon);
     f.update({ tabs: [{ id: 12, title: "Document", loading: false }] });
     expect(f.elements.get("pageFavicon")!.hidden).toBe(true);
-    expect(f.elements.get("pageIcon")!.hidden).toBe(false);
+    expect(f.elements.get("pageIcon")!.toggleAttribute).toHaveBeenLastCalledWith("hidden", false);
   });
 });
 

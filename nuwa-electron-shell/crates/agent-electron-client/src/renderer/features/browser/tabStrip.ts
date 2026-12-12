@@ -49,15 +49,12 @@ export function createTabStrip(run: (command: BrowserCommand) => void) {
         }
         node.querySelector(".tabTitle")!.textContent = tab.title;
         const favicon = node.querySelector<HTMLImageElement>(".tabFavicon")!;
-        const glyph = node.querySelector<SVGElement>(".tabGlyph")!;
-        if (tab.icon) {
-          if (favicon.getAttribute("src") !== tab.icon) favicon.src = tab.icon;
-          favicon.hidden = false;
-          glyph.hidden = true;
-        } else {
-          favicon.hidden = true;
-          glyph.hidden = false;
+        const glyph = node.querySelector(".tabGlyph")!;
+        if (tab.icon && favicon.getAttribute("src") !== tab.icon) {
+          favicon.src = tab.icon;
         }
+        favicon.hidden = !tab.icon;
+        glyph.toggleAttribute("hidden", !!tab.icon);
         const select = node.querySelector(".selectTab")!;
         select.setAttribute("aria-label", tab.title);
         select.setAttribute("title", tab.title);
