@@ -284,14 +284,12 @@ body[data-agent-window="true"] #toolbar :is(.tabIcon, #pageIcon) {
   gap: 1px;
 }
 #toolbar #reload {
-  opacity: 0;
-  pointer-events: none;
+  display: none;
 }
 #pageIdentity:hover #reload,
 #pageIdentity:focus-within #reload,
 #pageIdentity[data-loading="true"] #reload {
-  opacity: 1;
-  pointer-events: auto;
+  display: inline-flex;
 }
 #toolbarSpace {
   flex: 1;
