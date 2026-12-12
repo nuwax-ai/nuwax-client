@@ -44,11 +44,14 @@ function buildDeb(t, { withHardLink }) {
   const tree = path.join(dir, 'tree');
   fs.mkdirSync(path.join(tree, 'opt/Nuwax/resources'), { recursive: true });
   fs.writeFileSync(path.join(tree, 'opt/Nuwax/resources/icon.png'), 'icon-bytes');
+  const members = ['opt/Nuwax/resources/icon.png'];
   if (withHardLink) {
     fs.linkSync(path.join(tree, 'opt/Nuwax/resources/icon.png'), path.join(tree, 'opt/Nuwax/resources/icon-copy.png'));
+    members.push('opt/Nuwax/resources/icon-copy.png');
   }
   const member = path.join(dir, 'data.tar');
-  const tar = spawnSync('tar', ['-cf', member, '-C', tree, 'opt'], { encoding: 'utf8' });
+  // 同一 inode 的两个路径，tar 把后遇到的那个写成硬链接条目；遍历目录时的先后因文件系统而异，所以按固定顺序逐个传入。
+  const tar = spawnSync('tar', ['-cf', member, '-C', tree, ...members], { encoding: 'utf8' });
   assert.equal(tar.status, 0, tar.stderr);
   const deb = path.join(dir, 'package.deb');
   writeAr(deb, [{ name: 'data.tar', data: fs.readFileSync(member) }]);
