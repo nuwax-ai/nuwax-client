@@ -31,10 +31,6 @@ vi.mock("electron", async () => {
       isAlwaysOnTop = () => false;
       isMaximized = () => false;
       isFullScreen = () => false;
-      isMinimized = () => false;
-      isVisible = () => true;
-      getContentBounds = () => ({ x: 0, y: 0, width: 800, height: 600 });
-      setWindowButtonVisibility = vi.fn();
       show = vi.fn();
       focus = vi.fn();
       destroy() {
@@ -52,7 +48,6 @@ vi.mock("electron", async () => {
     nativeTheme: Object.assign(new EventEmitter(), {
       shouldUseDarkColors: false,
     }),
-    screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }) },
   };
 });
 vi.mock("@main/features/browser/vendor/pageView", () => ({

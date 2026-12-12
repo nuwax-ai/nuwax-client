@@ -4,15 +4,6 @@ export const BROWSER_AGENT_ENABLED_SETTING = "features.browser.agent.enabled";
 export const isBrowserAgentEnabled = (value: unknown): boolean => value === true;
 export const BROWSER_TOOLBAR_HEIGHT = 48;
 export const BROWSER_AUXILIARY_BAR_HEIGHT = 42;
-/** Collapsed chrome keeps only this hover handle so the page owns the rest of the window. */
-export const BROWSER_CHROME_HANDLE_HEIGHT = 8;
-/** Height reserved above the page for toolbar chrome and its auxiliary bars. */
-export const browserChromeHeight = (
-  expanded: boolean,
-  auxiliaryBars = 0,
-): number =>
-  (expanded ? BROWSER_TOOLBAR_HEIGHT : BROWSER_CHROME_HANDLE_HEIGHT) +
-  BROWSER_AUXILIARY_BAR_HEIGHT * auxiliaryBars;
 export type LinkOpenMode = "in-app" | "system";
 export const linkOpenMode = (value: unknown): LinkOpenMode =>
   value === "system" ? "system" : "in-app";
@@ -57,8 +48,6 @@ export interface BrowserState {
   maximized: boolean;
   fullscreen: boolean;
   addressOpen: boolean;
-  /** The toolbar is revealed instead of collapsed to its hover handle. */
-  chromeExpanded: boolean;
   error: string | null;
   finding: boolean;
   findText: string;
@@ -88,7 +77,6 @@ export type BrowserCommand =
         | "find-close"
         | "address-open"
         | "address-close"
-        | "chrome-expand"
         | "agent-revoke"
         | "window-minimize"
         | "window-maximize"
