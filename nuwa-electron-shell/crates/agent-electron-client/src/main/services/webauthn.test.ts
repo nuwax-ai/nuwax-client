@@ -17,7 +17,7 @@ import {
   chooseWebAuthnAccount,
   configurePlatformWebAuthn,
 } from "./webauthn";
-import macPasskey from "@shared/features/browser/macPasskey.json";
+import macPasskey from "@shared/macPasskey.json";
 
 afterEach(() => {
   mocks.configureWebAuthn.mockReset();

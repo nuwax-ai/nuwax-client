@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { appId, team, keychainAccessGroup } = require('../nuwa-electron-shell/crates/agent-electron-client/src/shared/features/browser/macPasskey.json');
+const { appId, team, keychainAccessGroup } = require('../nuwa-electron-shell/crates/agent-electron-client/src/shared/macPasskey.json');
 const applicationId = `${team}.${appId}`;
 const groupKey = 'keychain-access-groups';
 const appIdKey = 'com.apple.application-identifier';

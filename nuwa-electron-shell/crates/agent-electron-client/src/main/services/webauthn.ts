@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { app, dialog, session as electronSession, type Session } from "electron";
 import log from "electron-log";
-import macPasskey from "@shared/features/browser/macPasskey.json";
+import macPasskey from "@shared/macPasskey.json";
 import { t } from "./i18n";
 
 export interface WebAuthnAccountInfo {

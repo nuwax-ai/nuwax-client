@@ -4,7 +4,7 @@ import test from 'node:test';
 import { macPasskeySigningEnv, verifyPasskeyProfile } from './mac-passkey-signing.mjs';
 
 const { appId, team, keychainAccessGroup } = JSON.parse(readFileSync(
-  new URL('../nuwa-electron-shell/crates/agent-electron-client/src/shared/features/browser/macPasskey.json', import.meta.url),
+  new URL('../nuwa-electron-shell/crates/agent-electron-client/src/shared/macPasskey.json', import.meta.url),
   'utf8',
 ));
 const now = Date.UTC(2026, 11, 12);
