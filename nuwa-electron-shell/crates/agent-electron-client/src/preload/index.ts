@@ -411,8 +411,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
   // Mirror / Registry
   mirror: {
     get: () => ipcRenderer.invoke("mirror:get"),
-    set: (config: { npmRegistry?: string; uvIndexUrl?: string }) =>
+    set: (config: Record<string, unknown>) =>
       ipcRenderer.invoke("mirror:set", config),
+    check: () => ipcRenderer.invoke("mirror:check"),
   },
 
   // i18n - 语言同步

@@ -79,6 +79,7 @@ describe("dependencies", () => {
       expect(config).toEqual({
         npmRegistry: "https://registry.npmmirror.com/",
         uvIndexUrl: "https://mirrors.aliyun.com/pypi/simple/",
+        customFields: [],
       });
     });
 
@@ -160,11 +161,40 @@ describe("dependencies", () => {
       expect(env.NO_UPDATE_NOTIFIER).toBe("true");
     });
 
-    it("should set UV_INDEX_URL to mirror config", async () => {
+    it("should set UV_DEFAULT_INDEX to mirror config", async () => {
       const { getAppEnv } = await import("../system/dependencies");
       const env = getAppEnv();
 
-      expect(env.UV_INDEX_URL).toBe("https://mirrors.aliyun.com/pypi/simple/");
+      expect(env.UV_DEFAULT_INDEX).toBe(
+        "https://mirrors.aliyun.com/pypi/simple/",
+      );
+      // 旧名已弃用：随包 uv 0.10.8 两个都认，输出只保留 UV_DEFAULT_INDEX
+      expect(env.UV_INDEX_URL).toBeUndefined();
+    });
+
+    it("should not emit custom-source-only mirror variables for presets", async () => {
+      const { getAppEnv } = await import("../system/dependencies");
+      const env = getAppEnv();
+
+      expect(env.NPM_CONFIG_FETCH_RETRIES).toBeUndefined();
+      expect(env.COREPACK_NPM_REGISTRY).toBeUndefined();
+      expect(env.PIP_INDEX_URL).toBeUndefined();
+      expect(env.NODE_EXTRA_CA_CERTS).toBeUndefined();
+    });
+
+    it("should emit npm custom mirror variables with trailing slash", async () => {
+      const { setMirrorConfig, getAppEnv } =
+        await import("../system/dependencies");
+      setMirrorConfig(
+        { npmRegistry: "http://nexus.partner.internal:8081/repository/npm-public" },
+        ["npmRegistry"],
+      );
+      const env = getAppEnv();
+
+      expect(env.NPM_CONFIG_REGISTRY).toBe(
+        "http://nexus.partner.internal:8081/repository/npm-public/",
+      );
+      expect(env.NPM_CONFIG_FETCH_RETRIES).toBe("1");
     });
 
     it("should disable uv auto-install", async () => {

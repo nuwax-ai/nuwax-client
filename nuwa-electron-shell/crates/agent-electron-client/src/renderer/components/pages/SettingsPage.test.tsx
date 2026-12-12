@@ -45,6 +45,8 @@ it.each([
   );
   expect(html).toContain("Claw.Settings.group.service");
   expect(html).toContain("Claw.Settings.system.autoDownloadUpdate");
+  // window 是空对象取不到镜像接口：镜像源分组整组不出现
+  expect(html).not.toContain("Claw.Settings.mirrors.title");
   expect(html.includes("Claw.Settings.systemAuthorization.open")).toBe(
     showsAuthorization,
   );

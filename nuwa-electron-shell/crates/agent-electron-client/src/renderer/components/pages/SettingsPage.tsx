@@ -37,6 +37,7 @@ import { ComputerUseSettings } from "../../features/computer-use";
 import { LocalFilesSettings } from "../../features/local-files";
 import { MessageSoundSettings } from "../settings/MessageSoundSettings";
 import { AutoDownloadUpdateSettings } from "../settings/AutoDownloadUpdateSettings";
+import { MirrorSettings } from "../settings/MirrorSettings";
 import { BrowserSettings } from '../../features/browser';
 import { AndroidSettings } from '../../features/android';
 import { setupService, type Step1Config } from "../../services/core/setup";
@@ -632,6 +633,9 @@ export default function SettingsPage({
           )}
         </div>
       </div>
+
+      {/* 镜像源（只读分组；没有任何自定义项时整组不出现） */}
+      <MirrorSettings t={t} Row={SettingsRow} />
 
       {/* Computer Use（特性公开入口渲染；未注册时整组隐藏） */}
       {registeredFeatures.includes("computer-use") && (

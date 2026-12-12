@@ -7,6 +7,7 @@ import log from "electron-log";
 import { killProcessTree } from "@main/services/utils/processTree";
 import { createPlatformAdapter } from "@main/services/system/platformAdapter";
 import { wrapWindowsCommandWithGitBash } from "@main/services/system/windowsGitBashCommand";
+import { getMirrorEnv } from "@main/services/system/appEnv";
 
 // ============================================================================
 // Types
@@ -81,8 +82,12 @@ export class AcpTerminalManager {
       resolveExit: resolveExit!,
     };
 
+    // 镜像变量来自主进程运行时配置；会话自己的 env 优先级最高。
+    // 不合并 getAppEnv() 的隔离变量（NPM_CONFIG_PREFIX、缓存目录）也不动 PATH：
+    // 这个终端用的是机器上自己装的工具链和用户自己的 ~/.npmrc。
     const env: Record<string, string> = {
       ...(process.env as Record<string, string>),
+      ...getMirrorEnv(),
       ...(params.env
         ? Object.fromEntries(params.env.map(({ name, value }) => [name, value]))
         : {}),

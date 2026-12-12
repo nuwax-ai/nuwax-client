@@ -45,6 +45,10 @@ export const BUNDLED_DEV_ENV_EXPLICIT_KEYS = [
   "MSYS2_PATH_TYPE",
   "ORIGINAL_PATH",
   "NUWACLAW_RUNTIME",
+  // 镜像源三键不带 UV_ / NPM_CONFIG_ 前缀，须显式列出才进网页终端
+  "NODE_EXTRA_CA_CERTS",
+  "PIP_INDEX_URL",
+  "COREPACK_NPM_REGISTRY",
 ] as const;
 
 /** Prefix env keys exported into ttyd / isolated Bash profiles. */

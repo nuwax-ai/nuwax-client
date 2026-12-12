@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron';
-import { getDb, readSetting } from '../db';
+import { getDb, readSetting, writeSetting } from '../db';
 import log from 'electron-log';
 import { readQuickInitConfig } from '../bootstrap/quickInit';
 import { DORMANCY_SETTING_KEY, refreshHostActivity } from '../services/hostActivity';
@@ -83,26 +83,53 @@ export function registerSettingsHandlers(): void {
     return true;
   });
 
-  // Mirror / Registry — 动态切换 npm、uv 镜像源
+  // Mirror / Registry — 只读摘要、诊断检测与本机覆盖（写最低优先级的 SQLite 层）
   ipcMain.handle('mirror:get', async () => {
-    const { getMirrorConfig, MIRROR_PRESETS } = await import('../services/system/dependencies');
-    return { success: true, ...getMirrorConfig(), presets: MIRROR_PRESETS };
+    const { getResolvedMirrorConfig, summarizeMirror } = await import('../services/system/mirrorConfig');
+    const { getLastMirrorProbe } = await import('../services/system/mirrorProbe');
+    const { MIRROR_PRESETS } = await import('../services/system/dependencies');
+    // summarizeMirror 的 probe 恒为 null，这里用最近一次检测的结果覆盖
+    return { ...summarizeMirror(getResolvedMirrorConfig()), presets: MIRROR_PRESETS, probe: getLastMirrorProbe() };
   });
 
-  ipcMain.handle('mirror:set', async (_, config: { npmRegistry?: string; uvIndexUrl?: string }) => {
-    const { setMirrorConfig, getMirrorConfig } = await import('../services/system/dependencies');
+  ipcMain.handle('mirror:check', async () => {
+    const { runMirrorProbe } = await import('../services/system/mirrorProbe');
     try {
-      setMirrorConfig(config);
-      // 持久化到 SQLite
-      const db = getDb();
-      if (db) {
-        const stmt = db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)');
-        stmt.run('mirror_config', JSON.stringify(getMirrorConfig()));
-      }
-      return { success: true };
+      const results = await runMirrorProbe();
+      return { success: true, results };
     } catch (error) {
       return { success: false, error: String(error) };
     }
+  });
+
+  ipcMain.handle('mirror:set', async (_, config: Record<string, unknown>) => {
+    const { validateMirrorSettings, readMirrorFile, resolveMirrorConfig, applyMirrorConfig } =
+      await import('../services/system/mirrorConfig');
+    // 只存合法值；合法值为空（入参 {} 或全不合法）不写库、不重新生效
+    const { values, problems } = validateMirrorSettings(config);
+    if (Object.keys(values).length > 0) {
+      // 校验不会抛；写库或重新生效抛错按本文件约定返回，不让 invoke 拒绝
+      try {
+        // writeSetting 在数据库未打开时返回 false 而不抛：按失败处理，不重新生效
+        if (writeSetting('mirror_config', values) !== true) {
+          return { success: false, error: 'mirror_config was not persisted (settings database unavailable)' };
+        }
+        // 与启动时同一写法重新读各层并生效；不在这里触发后台检测
+        applyMirrorConfig(
+          resolveMirrorConfig({
+            ...readMirrorFile(),
+            env: process.env,
+            sqlite: readSetting('mirror_config'),
+          }),
+        );
+      } catch (error) {
+        return { success: false, error: String(error) };
+      }
+    }
+    return {
+      success: problems.length === 0,
+      ...(problems.length > 0 ? { error: problems.join('; ') } : {}),
+    };
   });
 
   // Quick Init — 读取 ~/.nuwaclaw/nuwaclaw.json 快捷配置

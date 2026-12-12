@@ -27,6 +27,33 @@ function reportRemovedVersions(label: string, task: Promise<string[]>): void {
 }
 
 export async function runStartupTasks(): Promise<void> {
+  // 镜像源配置须在任何子进程启动之前生效：服务端(二期) > mirrors.json > 环境变量 > SQLite > 内置预设。
+  // 不合法的值不挡住下一层；问题行由 applyMirrorConfig 记入 [Mirrors] 日志。
+  // 生效块包一层 try/catch：意外异常不挡启动（启动期 readSetting 抛错发生过，
+  // 见 db.ts），客户端照常起来；生效失败时不调度后台检测。
+  try {
+    const { readMirrorFile, resolveMirrorConfig, applyMirrorConfig, hasCustomMirror } =
+      await import("../services/system/mirrorConfig");
+    const mirror = applyMirrorConfig(
+      resolveMirrorConfig({
+        ...readMirrorFile(),
+        env: process.env,
+        sqlite: readSetting("mirror_config"),
+      }),
+    );
+
+    // 配置生效即可在后台检测一次镜像源：只诊断、不切换，setImmediate 不挡启动链。
+    if (hasCustomMirror(mirror)) {
+      setImmediate(() => {
+        void import("../services/system/mirrorProbe")
+          .then((m) => m.runMirrorProbe())
+          .catch((err) => log.warn("[Init] Mirror probe failed:", err));
+      });
+    }
+  } catch (error) {
+    log.warn("[Init] Mirror config apply failed:", error);
+  }
+
   const isCommercial = APP_NAME_IDENTIFIER === "nuwax";
   if (isCommercial) {
     void pruneAgentDownloadCache().then((removed) => {
@@ -50,21 +77,12 @@ export async function runStartupTasks(): Promise<void> {
   } catch (error) {
     log.error("[Init] Loopback gateway initialization failed:", error);
   }
-  // 从 SQLite 恢复镜像配置
+
   const {
-    setMirrorConfig,
     getInitDepsState,
     syncInitDependencies,
     getSetupRequiredDependencies,
   } = await import("../services/system/dependencies");
-  const mirrorConfig = readSetting("mirror_config");
-  if (mirrorConfig) {
-    try {
-      setMirrorConfig(mirrorConfig);
-    } catch (e) {
-      log.warn("[Mirror] Failed to apply mirror config:", e);
-    }
-  }
 
   if (APP_NAME_IDENTIFIER !== "nuwax") {
     // 尽早启动 Computer HTTP Server（对齐 rcoder /computer/* API），端口来自聚合配置

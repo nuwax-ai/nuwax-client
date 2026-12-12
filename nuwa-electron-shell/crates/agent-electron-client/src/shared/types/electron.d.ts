@@ -691,17 +691,25 @@ export interface MirrorPresets {
   uv: { official: string; tuna: string; aliyun: string; tencent: string };
 }
 
+export type MirrorField = "npmRegistry" | "pypiIndexUrl" | "pythonInstallMirror"
+  | "caCertFile" | "nativeTls" | "insecureHosts";
+export type MirrorSource = "server" | "file" | "env" | "sqlite";
+export type MirrorProbeStatus = "ok" | "auth_required" | "tls_error" | "unreachable" | "http_error";
+export interface MirrorProbeResult { field: "npmRegistry" | "pypiIndexUrl" | "pythonInstallMirror";
+  url: string; status: MirrorProbeStatus; detail?: string; ms: number }
+export interface MirrorSummary {
+  npmRegistry: string; pypiIndexUrl: string;
+  pythonInstallMirror?: string; caCertFile?: string; nativeTls?: boolean; insecureHosts?: string[];
+  sources: Partial<Record<MirrorField, MirrorSource>>;
+  problems: string[];
+  presets: MirrorPresets;
+  probe: MirrorProbeResult[] | null;
+}
+
 export interface MirrorAPI {
-  get: () => Promise<{
-    success: boolean;
-    npmRegistry: string;
-    uvIndexUrl: string;
-    presets: MirrorPresets;
-  }>;
-  set: (config: {
-    npmRegistry?: string;
-    uvIndexUrl?: string;
-  }) => Promise<{ success: boolean; error?: string }>;
+  get: () => Promise<MirrorSummary>;
+  set: (config: Record<string, unknown>) => Promise<{ success: boolean; error?: string }>;
+  check: () => Promise<{ success: boolean; results?: MirrorProbeResult[]; error?: string }>;
 }
 
 export interface PerfAPI {

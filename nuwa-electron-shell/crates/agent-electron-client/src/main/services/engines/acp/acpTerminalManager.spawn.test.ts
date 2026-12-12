@@ -27,6 +27,15 @@ vi.mock("@main/services/utils/processTree", () => ({
   killProcessTree: vi.fn(),
 }));
 
+const mirrorEnv = {
+  NPM_CONFIG_REGISTRY:
+    "http://nexus.partner.internal:8081/repository/npm-public/",
+};
+
+vi.mock("@main/services/system/appEnv", () => ({
+  getMirrorEnv: () => mirrorEnv,
+}));
+
 import { AcpTerminalManager } from "./acpTerminalManager";
 
 function mockChildProcess() {
@@ -126,5 +135,67 @@ describe("AcpTerminalManager direct spawn (Windows)", () => {
     expect(command).toBe("npm");
     expect(args).toEqual(["test"]);
     expect(options.shell).toBe(true);
+  });
+
+  it("merges mirror env without getAppEnv isolation variables or PATH changes", async () => {
+    mockGetBundledGitBashPath.mockReturnValue("");
+    mockSpawn.mockReturnValue(mockChildProcess());
+
+    // 宿主机可能自己设了这些键；终端的 env 以 process.env 为底，
+    // 先清掉才能断言它们不是被合并进来的 getAppEnv() 隔离变量
+    const isolationKeys = [
+      "NPM_CONFIG_PREFIX",
+      "NPM_CONFIG_CACHE",
+      "UV_DEFAULT_INDEX",
+      "NODE_PATH",
+    ];
+    const saved: Record<string, string | undefined> = {};
+    for (const key of isolationKeys) {
+      saved[key] = process.env[key];
+      delete process.env[key];
+    }
+
+    try {
+      const manager = new AcpTerminalManager();
+      await manager.createTerminal({
+        sessionId: "ses-mirror",
+        command: "npm",
+        args: ["install"],
+      });
+
+      expect(mockSpawn).toHaveBeenCalledTimes(1);
+      const [, , options] = mockSpawn.mock.calls[0];
+      expect(options.env.NPM_CONFIG_REGISTRY).toBe(
+        "http://nexus.partner.internal:8081/repository/npm-public/",
+      );
+      // 只合并镜像变量：不带 getAppEnv() 的隔离变量，也不动 PATH
+      expect(options.env.NPM_CONFIG_PREFIX).toBeUndefined();
+      expect(options.env.NPM_CONFIG_CACHE).toBeUndefined();
+      expect(options.env.UV_DEFAULT_INDEX).toBeUndefined();
+      expect(options.env.NODE_PATH).toBeUndefined();
+      expect(options.env.PATH).toBe(process.env.PATH);
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
+  it("lets session env override the merged mirror variables", async () => {
+    mockGetBundledGitBashPath.mockReturnValue("");
+    mockSpawn.mockReturnValue(mockChildProcess());
+
+    const manager = new AcpTerminalManager();
+    await manager.createTerminal({
+      sessionId: "ses-override",
+      command: "npm",
+      args: ["install"],
+      env: [{ name: "NPM_CONFIG_REGISTRY", value: "https://example.invalid/" }],
+    });
+
+    expect(mockSpawn).toHaveBeenCalledTimes(1);
+    const [, , options] = mockSpawn.mock.calls[0];
+    expect(options.env.NPM_CONFIG_REGISTRY).toBe("https://example.invalid/");
   });
 });
