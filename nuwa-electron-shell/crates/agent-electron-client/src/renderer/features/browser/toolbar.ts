@@ -50,7 +50,7 @@ function render(state: BrowserState) {
   const favicon = element<HTMLImageElement>("pageFavicon");
   const icon = activeTab?.icon ?? null;
   favicon.hidden = !icon;
-  element("pageIcon").hidden = !!icon;
+  element("pageIcon").toggleAttribute("hidden", !!icon);
   if (icon) favicon.src = icon;
   element("domain").textContent = state.domain;
   element("domain").hidden = state.initialLoading;
