@@ -6,6 +6,7 @@ import { pack } from './client/pack.mjs';
 import { verifyPackagePayload } from './client/package-payload.mjs';
 import { prepareReleaseCapture, injectReleaseCapture, verifyReleaseCaptureOutput } from './prepare-release-capture.mjs';
 import { notarizeSignedApp, packageNotarizedApp } from './release-mac-notarization.mjs';
+import { macPasskeySigningEnv } from './mac-passkey-signing.mjs';
 
 export async function packSignedValidationMac(root, options, {
   tools = core, env = process.env, packFn = pack, captureFn = prepareReleaseCapture,
@@ -44,6 +45,7 @@ export async function packSignedValidationMac(root, options, {
   const appDirectory = path.join(options.output, options.arch === 'arm64' ? 'mac-arm64' : 'mac');
   const app = path.join(appDirectory, 'Nuwax.app');
   await notarizeFn({ app, stateFile: path.join(appDirectory, '.nuwax-notary.json'),
+    passkeySigning: macPasskeySigningEnv(env),
     auth: { key: env.APPLE_API_KEY, keyId: env.APPLE_API_KEY_ID, issuer: env.APPLE_ISSUER_ID } });
   await packageFn({ client, app, arch: options.arch, configFile: built.configFile, env: signingEnv, tools: {
     ...tools, run: (command, args, opts) => tools.run(command, args, { ...opts, env: { ...signingEnv, ...opts?.env } }),
