@@ -41,8 +41,6 @@ function render(state: BrowserState) {
   document.title = state.title || "Nuwax";
   document.body.classList.toggle("dark", state.dark);
   document.body.dataset.platform = state.platform;
-  // Collapsed chrome leaves only its hover handle; the page owns the rest.
-  document.body.dataset.chromeExpanded = String(state.chromeExpanded);
   element("windowControls").hidden = state.platform === "darwin";
   const restored = state.maximized || state.fullscreen;
   element("maximizeIcon").toggleAttribute("hidden", restored);
@@ -170,23 +168,6 @@ element("query").addEventListener("keydown", (event) => {
 button("previous", () => find(false, true));
 button("next", () => find(true, true));
 button("closefind", () => run({ type: "find-close" }));
-// The collapsed chrome is only an 8px handle, so any pointer reaching it reveals
-// the toolbar. The main process collapses it again once the cursor leaves.
-let revealing = false;
-const revealChrome = () => {
-  if (revealing || current?.chromeExpanded) return;
-  revealing = true;
-  void bridge
-    .command({ type: "chrome-expand" })
-    .catch(() => false)
-    .then(() => {
-      revealing = false;
-    });
-};
-document.addEventListener("mousemove", (event) => {
-  if (event.clientY <= 12) revealChrome();
-});
-document.addEventListener("click", revealChrome);
 const unsubscribe = bridge.onState(render);
 window.addEventListener("unload", unsubscribe, { once: true });
 void bridge

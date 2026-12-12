@@ -77,28 +77,6 @@ button:disabled {
   -webkit-app-region: drag;
   user-select: none;
 }
-/* Collapsed chrome: only an 8px hover handle sits above the page. */
-body[data-chrome-expanded="false"] {
-  background: var(--surface);
-}
-body[data-chrome-expanded="false"] #toolbar {
-  -webkit-app-region: no-drag;
-  pointer-events: none;
-  opacity: 0;
-}
-body[data-chrome-expanded="false"]::after {
-  content: "";
-  position: fixed;
-  top: 3px;
-  left: 50%;
-  width: 34px;
-  height: 3px;
-  margin-left: -17px;
-  border-radius: 2px;
-  background: var(--muted);
-  opacity: 0.4;
-  pointer-events: none;
-}
 #toolbar button {
   display: inline-flex;
   align-items: center;
