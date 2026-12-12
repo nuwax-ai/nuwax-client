@@ -73,6 +73,15 @@ crates/agent-electron-client/resources/nuwax-file-server/
 # Bundled claude-code-acp-ts: 构建时 prepare:claude-code-acp-ts 从 GitHub 克隆源码 build 并集成
 crates/agent-electron-client/resources/claude-code-acp-ts/
 
+# Bundled opencode plugin: 构建时 prepare:opencode-plugin 按 scripts/bundles/opencode-plugin 清单 npm ci 生成
+crates/agent-electron-client/resources/opencode-plugin/
+
+# Bundled MCP npm packages: 构建时 prepare:mcp 按 scripts/bundles/mcp 清单 npm ci 生成
+crates/agent-electron-client/resources/mcp/
+
+# Bundled pnpm: 构建时 prepare:pnpm 按 scripts/bundles/pnpm 清单 npm ci 生成（含 .bin 垫片）
+crates/agent-electron-client/resources/pnpm/
+
 # 源码克隆目录（prepare:nuwax-file-server / prepare:claude-code-acp-ts 使用）
 crates/agent-electron-client/sources/
 

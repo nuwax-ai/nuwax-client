@@ -25,6 +25,41 @@
       "checkIntegrity": true,
       "notes": "Pinned npm release on macOS/Linux, verified by archive SHA512 and per-file SHA256. Windows is built from pinned upstream revision 2b0a7334fc111730454b726e6800aa41cdafc093 with third-party/patches/agent-desktop-windows-no-focus.patch to disable UI Automation's implicit focus changes. source.json records source archive, patch, toolchain and binary digests.",
       "resourceDirectory": "agent-desktop"
+    },
+    "opencode-plugin": {
+      "id": "opencode-plugin",
+      "name": "OpenCode plugin",
+      "version": "auto",
+      "license": "MIT",
+      "licenseFile": "third-party/licenses/opencode-plugin.txt",
+      "sourceUrl": "https://github.com/sst/opencode/tree/v1.17.11",
+      "modified": false,
+      "checkIntegrity": true,
+      "notes": "Bundled npm install of @opencode-ai/plugin@1.17.11 for the nuwaxcode engine; prepare:opencode-plugin checks the installed version equals resources/nuwaxcode/.version. The published package carries no repository URL (none in its package.json); the sourceUrl pins the opencode project tag that publishes @opencode-ai/plugin@1.17.11 (sst/opencode packages/plugin). The npm tarball ships no license text either; the bundle vendors the upstream MIT license text at scripts/bundles/opencode-plugin/LICENSE (byte-identical with the LICENSE at that tag), which prepare:opencode-plugin writes into third-party/licenses/opencode-plugin.txt.",
+      "resourceDirectory": "opencode-plugin"
+    },
+    "mcp": {
+      "id": "mcp",
+      "name": "Nuwax MCP server bundles",
+      "license": "(Apache-2.0 AND MIT)",
+      "licenseFile": "third-party/licenses/nuwax-mcp.txt",
+      "sourceUrl": "git+https://github.com/nuwax-ai/chrome-devtools-mcp.git",
+      "modified": false,
+      "checkIntegrity": true,
+      "notes": "Bundled npm install of three MCP server packages, pinned per package in scripts/bundles/mcp/package.json: @nuwax-ai/chrome-devtools-mcp@1.10.2 (git+https://github.com/nuwax-ai/chrome-devtools-mcp.git, Apache-2.0), @nuwax-ai/openui-mcp@0.3.13 (git+https://github.com/nuwax-ai/nuwax-openui-mcp.git, Apache-2.0), nuwax-ask-question-mcp@4.0.2 (git+https://github.com/nuwax-ai/nuwax-ask-question-mcp.git, MIT). The single sourceUrl field points at the chrome-devtools package; versions live in resources/mcp/manifest.json rather than here. licenseFile merges the license texts of all three packages.",
+      "resourceDirectory": "mcp"
+    },
+    "pnpm": {
+      "id": "pnpm",
+      "name": "pnpm",
+      "version": "auto",
+      "license": "MIT",
+      "licenseFile": "third-party/licenses/pnpm.txt",
+      "sourceUrl": "git+https://github.com/pnpm/pnpm.git",
+      "modified": false,
+      "checkIntegrity": true,
+      "notes": "Bundled npm install of pnpm@10.30.3 for offline project dependency installation; prepare:pnpm checks the installed version equals the pnpm installVersion in services/system/dependencyChecker.ts. Includes the npm-generated node_modules/.bin entry shims (pnpm, pnpx), which are packaged unfiltered.",
+      "resourceDirectory": "pnpm"
     }
   }
 }

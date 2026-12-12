@@ -63,6 +63,25 @@ const RESOURCES = [
   ...(isWin ? [{ script: 'prepare:git', dir: 'git', marker: ['bin'], required: true }] : []),
   { script: 'prepare:node', dir: 'node', marker: [], required: false },
   { script: 'prepare:ripgrep', dir: 'ripgrep', marker: ['bin'], required: false },
+  // 内网离线运行依赖（随包插件 / MCP 包 / pnpm）：可选资源，缺失只影响对应离线能力
+  {
+    script: 'prepare:opencode-plugin',
+    dir: 'opencode-plugin',
+    marker: ['.version'],
+    required: false,
+  },
+  { script: 'prepare:mcp', dir: 'mcp', marker: ['manifest.json'], required: false },
+  {
+    script: 'prepare:pnpm',
+    dir: 'pnpm',
+    marker: [
+      path.join('node_modules', 'pnpm', 'package.json'),
+      // npm ci 中途失败时 package.json 可能已就位而 .bin 垫片还没生成，
+      // 运行时 getBundledPnpm 还会判垫片（缺了回落 npm），dev 侧一并按缺失重跑
+      path.join('node_modules', '.bin', isWin ? 'pnpm.cmd' : 'pnpm'),
+    ],
+    required: false,
+  },
 ];
 
 function isPresent(item) {

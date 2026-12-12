@@ -191,7 +191,14 @@ export async function checkAllDependencies(options?: {
           const result = await detectNpmPackage(dep.name, dep.binName);
           item.version = result.version;
           item.binPath = result.binPath;
-          if (!result.installed) {
+          // 判据与 detect 的实际可用性对齐：声明了 binName 的依赖，启动器
+          // （node_modules/.bin）缺失即按未安装记 missing——随包安装分步失败
+          // 会留下「有 package.json、没 .bin 垫片」的半成品，只看版本会把它
+          // 显示成已安装，依赖页（对 missing 提供安装入口）就不再给安装按钮
+          if (
+            !result.installed ||
+            (Boolean(dep.binName) && !result.binPath)
+          ) {
             item.status = "missing";
           } else if (dep.installVersion) {
             const installed = (result.version ?? "0").replace(/^v/, "");
@@ -455,6 +462,9 @@ export function getNpmFallbackFor(
 export async function syncInitDependencies(): Promise<{ updated: string[] }> {
   const updated: string[] = [];
   const packages: Record<string, string> = {};
+  // Q4：全部安装成功才把状态记为已同步；有失败不记，下次启动重试
+  // （旧实现失败也记，同一客户端版本内不再重试，内网机器 pnpm 永远装不上）
+  let allOk = true;
 
   for (const dep of getSetupRequiredDependencies()) {
     if (!dep.installVersion || dep.type !== "npm-local") continue;
@@ -462,10 +472,13 @@ export async function syncInitDependencies(): Promise<{ updated: string[] }> {
     const detected = await detectNpmPackage(dep.name, dep.binName);
     const installedVer = (detected.version ?? "").replace(/^v/, "");
     const targetVer = dep.installVersion.replace(/^v/, "");
+    // 与依赖页的判据一致：声明了 binName 的依赖，启动器缺失也算未安装
+    // （否则随包安装的半成品会被跳过、状态记成已同步，Q4 的重试不再发生）
     const needInstall =
       !detected.installed ||
       !installedVer ||
-      compareVersions(installedVer, targetVer) < 0;
+      compareVersions(installedVer, targetVer) < 0 ||
+      (Boolean(dep.binName) && !detected.binPath);
 
     if (needInstall) {
       log.info(
@@ -475,16 +488,24 @@ export async function syncInitDependencies(): Promise<{ updated: string[] }> {
         version: dep.installVersion,
       });
       if (result.success) updated.push(dep.name);
-      else
+      else {
+        allOk = false;
         log.warn(
           `[Dependencies] syncInitDependencies: ${dep.name} install failed`,
           result.error,
         );
+      }
     }
     packages[dep.name] = dep.installVersion;
   }
 
-  setInitDepsState({ appVersion: app.getVersion(), packages });
+  if (allOk) {
+    setInitDepsState({ appVersion: app.getVersion(), packages });
+  } else {
+    log.warn(
+      "[Dependencies] syncInitDependencies: some installs failed; init deps state not saved, will retry on next startup",
+    );
+  }
   if (updated.length > 0)
     log.info("[Dependencies] syncInitDependencies updated:", updated);
   return { updated };

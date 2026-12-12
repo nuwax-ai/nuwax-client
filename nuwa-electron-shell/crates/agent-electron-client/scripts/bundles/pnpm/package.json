@@ -1,0 +1,7 @@
+{
+  "name": "nuwax-bundled-pnpm",
+  "private": true,
+  "dependencies": {
+    "pnpm": "10.30.3"
+  }
+}

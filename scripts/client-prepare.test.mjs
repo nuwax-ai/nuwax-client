@@ -288,6 +288,29 @@ test('default dist pin rejects stale stamp and dirty artifact tree', async (t) =
   await assert.rejects(validatePinnedFrontend(f.root, f.tools), /未对齐/);
 });
 
+test('bundled runtime resources join the spec list with opencode-plugin right after nuwaxcode', (t) => {
+  const f = fixture(t);
+  const specs = resourceSpecs(f.p.client, 'darwin', 'arm64');
+  const names = specs.map((spec) => spec.name);
+  const byName = Object.fromEntries(specs.map((spec) => [spec.name, spec]));
+  for (const name of ['opencode-plugin', 'mcp', 'pnpm']) {
+    assert.ok(names.includes(name), `${name} is in resourceSpecs`);
+    assert.equal(byName[name].script, `prepare:${name}`);
+  }
+  // 插件版本与 nuwaxcode 引擎版本一致，准备必须排在 nuwaxcode 之后
+  assert.equal(names.indexOf('opencode-plugin'), names.indexOf('nuwaxcode') + 1);
+  assert.equal(byName['opencode-plugin'].files.length, 1);
+  assert.ok(byName['mcp'].files[0].endsWith(path.join('mcp', 'manifest.json')));
+  assert.ok(byName['pnpm'].files[0].endsWith(path.join('pnpm', 'node_modules', 'pnpm', 'package.json')));
+  assert.equal(specs.some((spec) => spec.optional && ['opencode-plugin', 'mcp', 'pnpm'].includes(spec.name)), false);
+  // 复用键包含 bundles 清单与锁文件：只改它们时热机器不能复用旧产物
+  const bundleInputs = (name, extra = []) => ['package.json', 'package-lock.json', ...extra]
+    .map((file) => path.join(f.p.client, 'scripts', 'bundles', name, file));
+  assert.deepEqual(byName['opencode-plugin'].inputs, bundleInputs('opencode-plugin'));
+  assert.deepEqual(byName['mcp'].inputs, bundleInputs('mcp', ['bundle.json']));
+  assert.deepEqual(byName['pnpm'].inputs, bundleInputs('pnpm'));
+});
+
 test('input hashing ignores build/cache and catches source contents; packageReady checks declared entry', (t) => {
   const f = fixture(t);
   const before = inputDigest([f.kit]);

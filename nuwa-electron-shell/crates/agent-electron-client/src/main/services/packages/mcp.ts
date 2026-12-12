@@ -28,6 +28,10 @@ import {
   getNodeBinPath,
   getNodeBinPathWithFallback,
 } from "../system/dependencies";
+import {
+  resolveBundledMcpLaunch,
+  type BundledMcpPackage,
+} from "../system/bundledRuntime";
 import { getBundledMcpProxyDir, isInstalledLocally } from "./packageLocator";
 import { resolveNpmPackageEntry } from "../utils/spawnNoWindow";
 import { APP_DATA_DIR_NAME } from "../constants";
@@ -434,6 +438,25 @@ export function extractRealMcpServers(
 }
 
 /**
+ * 已记过 info 的 server 名：resolveServersConfig 每个会话都会调用，同名只记一次 info。
+ */
+const bundledMcpUsageLoggedNames = new Set<string>();
+
+/**
+ * 记录某 server 命中随包 MCP 包。同一个 name 只在第一次记 info，之后降级为
+ * debug，避免每个会话刷一遍日志。
+ */
+function logBundledMcpUsage(name: string, pkg: BundledMcpPackage): void {
+  const message = `[McpProxy] Using bundled ${pkg.name}@${pkg.version} for "${name}"`;
+  if (bundledMcpUsageLoggedNames.has(name)) {
+    log.debug(message);
+    return;
+  }
+  bundledMcpUsageLoggedNames.add(name);
+  log.info(message);
+}
+
+/**
  * Apply resolveUvCommand + inject full app env for all server entries.
  * Filters out mcp-proxy bridge entries.
  *
@@ -456,6 +479,29 @@ export function resolveServersConfig(
     if (entry.command === "mcp-proxy") continue;
     if (typeof entry.command !== "string") continue;
     const resolvedUv = resolveUvCommand(entry.command, entry.args || [], dir);
+    // 随包 MCP 命中：改写为「内置 Node + 随包入口脚本 + 其余参数」，不再走 npx/registry。
+    // 不命中（随包目录缺失、版本写法不匹配、未知包）时保持原有 npx 行为。
+    const bundledLaunch = resolveBundledMcpLaunch(
+      resolvedUv.command,
+      resolvedUv.args,
+    );
+    if (bundledLaunch) {
+      logBundledMcpUsage(name, bundledLaunch.package);
+      // 环境变量三层合并：appEnv < 随包 env < 条目自己的 env（同名时条目优先）
+      result[name] = {
+        command: bundledLaunch.command,
+        args: bundledLaunch.args,
+        env: {
+          ...appEnv,
+          ...(bundledLaunch.package.env ?? {}),
+          ...(entry.env || {}),
+        },
+        ...(entry.persistent ? { persistent: true } : {}),
+        ...(entry.allowTools ? { allowTools: entry.allowTools } : {}),
+        ...(entry.denyTools ? { denyTools: entry.denyTools } : {}),
+      };
+      continue;
+    }
     const resolved = resolveNpmCliCommand(resolvedUv.command, resolvedUv.args);
     result[name] = {
       command: resolved.command,

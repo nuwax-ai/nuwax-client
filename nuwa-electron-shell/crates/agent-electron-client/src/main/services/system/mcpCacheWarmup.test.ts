@@ -32,6 +32,21 @@ vi.mock("./npmCacheMaintenance", () => ({
   getNpmCacheDir: () => path.join(mockAppData, "npm-cache"),
 }));
 
+/** 测试注入：视为已随包的 MCP spec 集合（resolveBundledMcpLaunch 对这些 spec 命中） */
+const bundledMcpSpecs = new Set<string>();
+vi.mock("./bundledRuntime", () => ({
+  resolveBundledMcpLaunch: vi.fn((command: string, args: readonly string[]) => {
+    const spec = args.find((a) => typeof a === "string" && !a.startsWith("-"));
+    // 复刻真实判定面：预热过滤调用形态是 ("npx", ["-y", spec])
+    if (!spec || !bundledMcpSpecs.has(spec)) return null;
+    return {
+      command: "/bundled/node",
+      args: ["/bundled/entry.js"],
+      package: { name: spec, version: "1.0.0", entry: "/bundled/entry.js" },
+    };
+  }),
+}));
+
 import {
   MCP_WARMUP_SPECS,
   pkgNameFromSpec,
@@ -223,5 +238,65 @@ describe("mcpCacheWarmup / warmupMcpNpxCache", () => {
     });
     expect(r.skipped).toBe(false);
     expect(spawnNpx).toHaveBeenCalled();
+  });
+});
+
+describe("mcpCacheWarmup / 已随包的包跳过预热", () => {
+  beforeEach(() => {
+    if (fs.existsSync(mockAppData))
+      fs.rmSync(mockAppData, { recursive: true, force: true });
+    bundledMcpSpecs.clear();
+    vi.mocked(binaryLocator.getNodeBinPathWithFallback).mockReturnValue(
+      "/fake/bundled-node",
+    );
+  });
+  afterEach(() => {
+    if (fs.existsSync(mockAppData))
+      fs.rmSync(mockAppData, { recursive: true, force: true });
+    bundledMcpSpecs.clear();
+  });
+
+  it("三个包里一个已随包：spawnNpx 只被另外两个调用", async () => {
+    bundledMcpSpecs.add("nuwax-ask-question-mcp@latest");
+    const { spawnNpx, isCached } = makeSpawnThatCaches();
+    const r = await warmupMcpNpxCache({
+      appVersion: "1.0.0",
+      spawnNpx,
+      isCached,
+      pollIntervalMs: 1,
+      killGraceMs: 1,
+    });
+    expect(r.skipped).toBe(false);
+    // ask-question 已随包被过滤；另外两个按原顺序预热
+    expect(spawnNpx.mock.calls.map(([spec]) => spec)).toEqual([
+      "@nuwax-ai/openui-mcp@latest",
+      "@nuwax-ai/chrome-devtools-mcp@latest",
+    ]);
+    expect(r.warmed).toEqual([
+      "@nuwax-ai/openui-mcp@latest",
+      "@nuwax-ai/chrome-devtools-mcp@latest",
+    ]);
+    // 状态文件记录的是过滤后的 specs
+    const state = JSON.parse(fs.readFileSync(statePath, "utf8"));
+    expect(state.specs).toEqual([
+      "@nuwax-ai/openui-mcp@latest",
+      "@nuwax-ai/chrome-devtools-mcp@latest",
+    ]);
+  });
+
+  it("三个包全部随包：不 spawn、结果 all bundled、不写状态文件", async () => {
+    for (const spec of MCP_WARMUP_SPECS) bundledMcpSpecs.add(spec);
+    const spawnNpx = vi.fn();
+    const r = await warmupMcpNpxCache({
+      appVersion: "1.0.0",
+      spawnNpx,
+      isCached: vi.fn(() => false),
+    });
+    expect(r.skipped).toBe(true);
+    expect(r.reason).toBe("all bundled");
+    expect(r.warmed).toEqual([]);
+    expect(r.failed).toEqual([]);
+    expect(spawnNpx).not.toHaveBeenCalled();
+    expect(fs.existsSync(statePath)).toBe(false);
   });
 });

@@ -1,0 +1,7 @@
+{
+  "name": "nuwax-bundled-opencode-plugin",
+  "private": true,
+  "dependencies": {
+    "@opencode-ai/plugin": "1.17.11"
+  }
+}
